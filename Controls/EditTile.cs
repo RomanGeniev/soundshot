@@ -29,6 +29,8 @@ public sealed class EditTile : Border
     private readonly object scope;
     private readonly string id,name;
     private readonly Action? insideAction,sizeAction;
+    internal Action? OpenChildren {get;set;}
+    internal void Step(int x,int y){if(Nudge!=null)Nudge(new Vector(x*16,y*16));else MoveByKeyboard?.Invoke(x+y);}
     private readonly double naturalWidth,naturalHeight;
     private readonly VerticalAlignment naturalAlignment;
     private static Thumb? activeResize;
@@ -91,7 +93,7 @@ public sealed class EditTile : Border
     }
     private bool IsTool(DependencyObject? n){bool tool=false;for(;n!=null&&n!=this;n=GetParentNode(n)){if(n is ButtonBase or Thumb)tool=true;if(n==chrome)return tool;}return false;}
     private static DependencyObject? GetParentNode(DependencyObject n)=>n is Visual or System.Windows.Media.Media3D.Visual3D?VisualTreeHelper.GetParent(n):LogicalTreeHelper.GetParent(n);
-    private static EditTile? Nearest(DependencyObject? n){for(;n!=null;n=GetParentNode(n))if(n is EditTile t)return t;return null;}
+    private static EditTile? Nearest(DependencyObject? n){for(;n!=null;n=GetParentNode(n))if(n is EditTile {Editable:true} t)return t;return null;}
     private Thumb MakeGrip(string edge,Cursor cursor)
     {
         bool side=edge is "w" or "e",horizontal=edge is "n" or "s";
@@ -129,16 +131,27 @@ public sealed class EditTile : Border
     public FrameworkElement Detach(){((Panel)Element.Parent).Children.Remove(Element);return Element;}
     public void SetInnerAvailable(bool value){IsContainer=value;RefreshChrome();}
     public void SetSelected(bool value){selected=value;RefreshChrome();}
-    public FrameworkElement ContextActions(){var p=new WrapPanel();if(HasOptions&&insideAction!=null)p.Children.Add(SnapBoard.Button(InsideLabel,insideAction));return p;}
+    public FrameworkElement ContextActions(){
+        var p=new WrapPanel();
+        if(OpenChildren!=null)p.Children.Add(SnapBoard.Button("Содержимое  →",OpenChildren));
+        if(HasOptions&&insideAction!=null)p.Children.Add(SnapBoard.Button(InsideLabel,insideAction));
+        return p;
+    }
     public void SetEditing(bool value){if(value&&!editable){originalNavigation=KeyboardNavigation.GetTabNavigation(Element);KeyboardNavigation.SetTabNavigation(Element,KeyboardNavigationMode.None);elementOpacity=Element.Opacity;}if(!value&&editable)KeyboardNavigation.SetTabNavigation(Element,originalNavigation);editable=value;if(!value)selected=false;Cursor=value?Cursors.SizeAll:null;ToolTipService.SetIsEnabled(this,value);RefreshChrome();}
     private void RefreshChrome()
     {
         chrome.Visibility=editable&&Element.ActualWidth>1&&Element.ActualHeight>1?Visibility.Visible:Visibility.Collapsed;outline.SetResourceReference(BorderBrushProperty,selected?"AccentBrush":"CardBorderBrush");outline.BorderThickness=new Thickness(selected?2:1);outline.Opacity=selected?1:.45;
         actions.Visibility=InlineActions&&selected&&!dragging?Visibility.Visible:Visibility.Collapsed;if(actions.Children.Count>1)actions.Children[0].Visibility=HasOptions?Visibility.Visible:Visibility.Collapsed;
-        moveGrip.Visibility=IsContainer&&!dragging&&(scope is SnapBoard||selected||IsMouseOver)?Visibility.Visible:Visibility.Collapsed;foreach(var grip in resizeGrips)grip.Visibility=ShowResizeGrip&&sizeAction!=null&&!dragging&&scope is SnapBoard?Visibility.Visible:Visibility.Collapsed;landing.Visibility=dragging?Visibility.Visible:Visibility.Collapsed;
+        moveGrip.Visibility=IsContainer&&!dragging&&(selected||IsMouseOver)?Visibility.Visible:Visibility.Collapsed;foreach(var grip in resizeGrips)grip.Visibility=ShowResizeGrip&&sizeAction!=null&&!dragging&&scope is SnapBoard&&(selected||IsMouseOver)?Visibility.Visible:Visibility.Collapsed;landing.Visibility=dragging?Visibility.Visible:Visibility.Collapsed;
     }
     public void Dim(bool value){IsHitTestVisible=!value;}
     internal static Payload? Read(DragEventArgs e,object scope)=>e.Data.GetData(typeof(Payload)) is Payload p&&ReferenceEquals(p.Scope,scope)?p:null;
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        if(BorderThickness==new Thickness() && BorderBrush!=null && CornerRadius.TopLeft>0 && ActualWidth>1 && ActualHeight>1)
+            dc.DrawRoundedRectangle(null,new Pen(BorderBrush,1),new Rect(.5,.5,ActualWidth-1,ActualHeight-1),CornerRadius.TopLeft,CornerRadius.TopLeft);
+    }
     internal ImageSource Snapshot(){var dpi=VisualTreeHelper.GetDpi(this);double scale=Math.Min(Math.Max(dpi.DpiScaleX,dpi.DpiScaleY),Math.Min(2400/Math.Max(1,ActualWidth),2400/Math.Max(1,ActualHeight)));var bitmap=new RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(ActualWidth*scale)),Math.Max(1,(int)Math.Ceiling(ActualHeight*scale)),96*scale,96*scale,PixelFormats.Pbgra32);var drawing=new DrawingVisual();using(var dc=drawing.RenderOpen()){var destination=Element.TransformToAncestor(this).TransformBounds(new Rect(Element.RenderSize));dc.DrawRectangle(new VisualBrush(Element){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(Element.RenderSize),Stretch=Stretch.Fill},null,destination);}bitmap.Render(drawing);bitmap.Freeze();return bitmap;}
     private sealed class OverlayChrome:Panel
     {
@@ -146,7 +159,7 @@ public sealed class EditTile : Border
         protected override Size MeasureOverride(Size available){foreach(UIElement c in Children)c.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));return new Size();}
         protected override Size ArrangeOverride(Size f){
             Children[0].Arrange(new Rect(f));Children[1].Arrange(new Rect(f));var a=Children[2].DesiredSize;
-            Children[2].Arrange(new Rect(Math.Max(0,f.Width-a.Width-20),Outer?12:-9,a.Width,a.Height));Children[3].Arrange(new Rect(Outer?16:Math.Max(0,f.Width-a.Width-16),Outer?10:0,12,14));
+            Children[2].Arrange(new Rect(Math.Max(0,f.Width-a.Width-20),Outer?12:-9,a.Width,a.Height));Children[3].Arrange(new Rect(Outer?Math.Max(0,f.Width*.35):Math.Max(0,f.Width-a.Width-16),Outer?-3:0,12,14));
             const double edge=10,corner=16;double w=f.Width,h=f.Height;
             Children[4].Arrange(new Rect(0,corner,Math.Min(edge,w),Math.Max(0,h-2*corner)));
             Children[5].Arrange(new Rect(Math.Max(0,w-edge),corner,Math.Min(edge,w),Math.Max(0,h-2*corner)));

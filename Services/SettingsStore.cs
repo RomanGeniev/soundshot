@@ -41,6 +41,12 @@ namespace GraphiteCompanion.Services
         public string? DeviceId { get; set; }
         public string? MicrophoneId { get; set; }
         public string? MicrophoneName { get; set; }
+        public HashSet<string> HdrRestorePending { get; set; } = new();
+        public string? HdrDisplayKey { get; set; }
+        public string? HdrDisplayLabel { get; set; }
+        public Dictionary<string,string[]> HdrAppAlternatePaths { get; set; } = new();
+        public Dictionary<string,string> HdrAppNames { get; set; } = new();
+        public List<string> HdrApps { get; set; } = new();
         public bool MinimizeToTray { get; set; } = true;
         public bool SidebarCollapsed { get; set; }
         public int NavigationLayoutVersion { get; set; }
@@ -65,6 +71,8 @@ namespace GraphiteCompanion.Services
 
         // screen recording / replays
         public bool ReplayEnabled { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? RecordDisplayPaths { get; set; }
         public string? ReplayFolder { get; set; }
         public int ReplaySeconds { get; set; } = 60;
         public int RecordHeight { get; set; }          // 0 = as on screen, else 2160/1440/1080/720
@@ -80,6 +88,8 @@ namespace GraphiteCompanion.Services
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? RecordMicrophoneName { get; set; }
 
+        public int StudioIntro { get; set; }
+        public bool? StudioMatchOverlay { get; set; }
         public string Theme { get; set; } = "Dark";
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? BackgroundColor { get; set; }
@@ -90,6 +100,7 @@ namespace GraphiteCompanion.Services
         public bool PushToTalk { get; set; }
         public AutoClickerSettings? AutoClicker { get; set; } = new();
         public OverlayLayout? Overlay { get; set; } = new();
+        public bool PlainStudioBackground { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public MonitoringSettings? Monitoring { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -118,25 +129,42 @@ namespace GraphiteCompanion.Services
 
         public static bool Exists => File.Exists(FilePath);
 
-        public static AppSettings Load()
+        public static AppSettings Load() => LoadFrom(FilePath);
+        internal static AppSettings LoadFrom(string path)
         {
-            try
+            foreach (string candidate in new[] { path, path + ".lastgood" })
             {
-                if (File.Exists(FilePath))
+                if (!File.Exists(candidate)) continue;
+                try
                 {
-                    var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new AppSettings();
-                    return loaded;
+                    var value = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(candidate), Options)
+                        ?? throw new JsonException("Настройки пусты.");
+                    value.Edited ??= new();
+                    value.Custom ??= new();
+                    value.Custom.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name) || p.Bands?.Length != EqBands.Count);
+                    foreach (var key in new List<string>(value.Edited.Keys))
+                        if (value.Edited[key]?.Length != EqBands.Count) value.Edited.Remove(key);
+                    value.AppVolumes ??= new();
+                    value.DeviceKinds ??= new();
+                    value.DeviceProfiles ??= new();
+                    value.Hotkeys ??= new();
+                    value.HdrApps ??= new();
+                    value.HdrAppNames ??= new();
+                    value.HdrAppAlternatePaths ??= new();
+                    value.HdrRestorePending ??= new();
+                    value.AutoClicker = (value.AutoClicker ?? new()).Normalize();
+                    return value;
                 }
-            }
-            catch
-            {
-                // Corrupted file: keep a copy and start fresh.
-                try { File.Copy(FilePath, FilePath + ".bak", true); } catch { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+                {
+                    if (candidate == path && ex is JsonException)
+                        try { File.Copy(path, path + "." + DateTime.UtcNow.Ticks + ".corrupt"); } catch { }
+                }
             }
             return new AppSettings();
         }
 
-        public static void Save(AppSettings settings) => TrySave(settings,out _);
+        public static void Save(AppSettings settings) { if (!TrySave(settings,out var error)) LogError(new IOException(error)); }
         public static bool TrySave(AppSettings settings,out string? error) => TrySaveTo(FilePath,settings,out error);
         internal static bool TrySaveTo(string path,AppSettings settings,out string? error)
         {
@@ -145,7 +173,14 @@ namespace GraphiteCompanion.Services
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
                 File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
-                File.Move(tmp, path, true);
+                if (File.Exists(path))
+                {
+                    bool valid;
+                    try { valid = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) != null; }
+                    catch (JsonException) { valid=false; }
+                    File.Replace(tmp, path, valid ? path + ".lastgood" : null, true);
+                }
+                else File.Move(tmp, path);
                 error=null;return true;
             }
             catch(Exception ex) {error="Не удалось сохранить настройки: "+ex.Message;return false;}

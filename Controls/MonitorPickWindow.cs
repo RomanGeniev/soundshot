@@ -27,7 +27,7 @@ namespace GraphiteCompanion.Controls
         private readonly List<Button> buttons = new();
         private readonly List<TextBlock> subs = new();
         private readonly System.Drawing.Rectangle placeOn;
-        private readonly TaskCompletionSource<List<string>?> result = new();
+        private readonly TaskCompletionSource<List<string>?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int highlighted;
         private bool wasActive;
 
@@ -89,7 +89,7 @@ namespace GraphiteCompanion.Controls
             Deactivated += (_, _) => { if (wasActive) Finish(null); };   // clicked back into the game = cancel
             PreviewKeyDown += OnKey;
             Loaded += (_, _) => GrabKeys();
-            Closed += (_, _) => ReleaseKeys();
+            Closed += (_, _) => { ReleaseKeys(); result.TrySetResult(null); };
         }
 
         // ---- keys work even when Windows keeps focus in the game (it often refuses to hand it to a popup)

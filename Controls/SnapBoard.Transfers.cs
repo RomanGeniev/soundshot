@@ -16,7 +16,7 @@ public sealed partial class SnapBoard
     {
         BeginOperation();elementBaseline=state.Copy();elementSlots.Clear();elementHostSlots.Clear();
         foreach(var group in AllGroups)elementSlots[group.Id]=group.Entries.Where(e=>e.Tile.IsVisible).ToDictionary(e=>e.Id,e=>e.Tile.TransformToAncestor(body).TransformBounds(new Rect(e.Tile.RenderSize)));
-        foreach(var group in AllGroups.Where(g=>g.HostElement.IsVisible&&g.HostElement.ActualHeight>0))elementHostSlots[group]=group.HostElement.TransformToAncestor(body).TransformBounds(new Rect(group.HostElement.RenderSize));
+        foreach(var group in AllGroups.Where(g=>(UsesInspector||ActiveGroups.Contains(g))&&g.HostElement.IsVisible&&g.HostElement.ActualHeight>0))elementHostSlots[group]=group.HostElement.TransformToAncestor(body).TransformBounds(new Rect(group.HostElement.RenderSize));
     }
     private void FinishElementDrag(bool accepted)
     {

@@ -27,10 +27,10 @@ namespace GraphiteCompanion.Controls
             Content = card;
             SourceInitialized += (_, _) => { var h = new WindowInteropHelper(this).Handle; SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
         }
-        public void Update(AutoClickerState state, string stopHint)
+        public void Update(AutoClickerState state, string stopHint, string? held = null)
         {
             double wait = Math.Max(0, (state.StartsAt - DateTimeOffset.UtcNow).TotalSeconds);
-            status.Text = wait > 0 ? $"● Старт через {Math.Ceiling(wait):0} с" : "● Автокликер" + (state.RemainingSeconds is double left ? $" · {Math.Ceiling(left):0} с" : " работает");
+            status.Text = wait > 0 ? $"● Старт через {Math.Ceiling(wait):0} с" : (held == null ? "● Автокликер" : "● Зажато · " + held) + (state.RemainingSeconds is double left ? $" · {Math.Ceiling(left):0} с" : " работает");
             hint.Text = stopHint;
             if (!IsVisible) Show();
             UpdateLayout();

@@ -56,6 +56,8 @@ public sealed partial class SnapBoard : UserControl
     private readonly Grid columns = new();
     private readonly StackPanel toolbar = new(), library = new(), options = new();
     private readonly Border toolbarSurface = new();
+    private readonly ScrollViewer inlineLibrary = new(){Visibility=Visibility.Collapsed,MaxHeight=115,
+        HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
     private readonly ScrollViewer scroll;
     private readonly Grid root = new() { MinHeight = 64 };
     private readonly Popup libraryPopup = new() { StaysOpen = false, AllowsTransparency = true, Placement = PlacementMode.Top };
@@ -68,6 +70,7 @@ public sealed partial class SnapBoard : UserControl
     private readonly CanvasBoardPanel canvas=new();
     private double dragWidth;
     internal FrameworkElement DragSurface => root;
+    internal void ScrollHome()=>scroll.ScrollToTop();
     internal void ScrollEditing(int delta)=>scroll.ScrollToVerticalOffset(scroll.VerticalOffset-delta);
     private CanvasLayout state = new(), original = new();
     private string? active;
@@ -129,12 +132,70 @@ public sealed partial class SnapBoard : UserControl
         {
             if (!Editing || active == null) return;
             for (var node = e.OriginalSource as DependencyObject; node != null && node != this; node = node is Visual || node is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
-                if (node is EditTile tile) { if (!tile.Editable) e.Handled = true; return; }
+                if (node is EditTile tile) {
+                    if(tile.Editable)return;
+                    for(var parent=VisualTreeHelper.GetParent(tile);parent!=null&&parent!=this;parent=VisualTreeHelper.GetParent(parent))
+                        if(parent is EditTile {Editable:true})return;
+                    e.Handled=true;return;
+                }
         };
+    }
+    internal Action<CanvasLayout>? DefaultArrangement {get;set;}
+    private void RestoreDefaults()
+    {
+        var defaults=new CanvasLayout();
+        foreach(var card in cards){
+            var previous=state.Blocks.FirstOrDefault(b=>b.Id==card.Id);
+            // Optional cards carry user content. Resetting positions must not delete
+            // an attachment, nor resurrect one explicitly removed in this session.
+            if(card.Optional&&previous==null)continue;
+            defaults.Blocks.Add(new CanvasBlock{Id=card.Id,Zone=card.Zone,
+                Visible=card.Optional?previous!.Visible:card.Visible});
+        }
+        DefaultArrangement?.Invoke(defaults);
+        Apply(defaults);
+    }
+    internal void Rearrange(Action<CanvasLayout> change)
+    {
+        if(!Editing||active!=null)return;
+        BeginOperation();var copy=state.Copy();change(copy);Apply(copy);EndOperation();
+    }
+    internal void StyleOverlayCards()
+    {
+        canvas.OverlayBoard=true;
+        foreach(var item in tiles){
+            if(item.Key is "timer" or "music" or "image")continue;
+            var t=item.Value;
+            // Keep the outline outside layout. PositionedSnapshot already includes
+            // the entire tile size, so adding a measured stroke would push its neighbours.
+            t.CornerRadius=new CornerRadius(19);t.BorderThickness=new Thickness(0);t.SetResourceReference(BorderBrushProperty,"CardBorderBrush");
+            t.SetResourceReference(BackgroundProperty,item.Key is "output" or "sound" or "volume"?"StudioOutputBrush":"CardBrush");
+            // Padding belongs to the measured content. A resized card captures
+            // this footprint once, including its insets, even after undo/restore.
+            t.Element.Margin=new Thickness(15,12,15,12);
+        }
+        canvas.SizeChanged+=(_,_)=>UpdateMixerSurfaces();
+        UpdateMixerSurfaces();
+        canvas.InvalidateMeasure();
+    }
+    private void UpdateMixerSurfaces()
+    {
+        if(!canvas.OverlayBoard)return;
+        foreach(var (id,tile) in tiles){
+            if(id is not ("output" or "sound" or "volume" or "apps" or "voice"))continue;
+            if(canvas.StudioColumns&&!Editing){
+                tile.Background=Brushes.Transparent;tile.BorderBrush=Brushes.Transparent;
+            }
+            else{
+                tile.SetResourceReference(BackgroundProperty,id is "output" or "sound" or "volume"?"StudioOutputBrush":"CardBrush");
+                tile.SetResourceReference(BorderBrushProperty,"CardBorderBrush");
+            }
+        }
     }
     private void AddTile(CanvasCard card)
     {
         var tile = new EditTile(card.Element,this,card.Id,card.Name,()=>Hide(card.Id),card.Inside.Count>0||card.Options!=null?()=>Enter(card.Id):null,card.Resizable?()=>{}:null){Margin=new Thickness(0,0,0,10),AllowDrop=true,InlineActions=true,InsideLabel=card.InsideLabel,IsContainer=card.Inside.Count>0,HasOptions=card.Options!=null};
+        if(card.Inside.Count>0)tile.OpenChildren=()=>OpenLevel(card.Id);
         tile.Selected+=SelectElement;
         tile.ToolTip = card.Name + " · ⠿ — переместить · края и углы — изменить размер";
         tile.DragStarted+=()=>{BeginOperation();BeginDrag();};
@@ -158,7 +219,7 @@ public sealed partial class SnapBoard : UserControl
     private void ShowOptions(FrameworkElement value) {
         options.Children.Clear(); options.Children.Add(value);
         if (UsesInspector) { inspectorDetail = "options"; RenderInspector(); return; }
-        libraryPopup.IsOpen=false;optionsPopup.IsOpen=true;
+        inlineLibrary.Visibility=Visibility.Collapsed;libraryPopup.IsOpen=false;optionsPopup.IsOpen=true;
     }
     private void OwnerKeyDown(object sender, KeyEventArgs e) { if(Editing && e.Key==Key.Escape && EditTile.CancelActiveResize()){e.Handled=true;return;} if(Editing && e.Key==Key.Z && Keyboard.Modifiers==ModifierKeys.Control && e.OriginalSource is not TextBoxBase){Undo();e.Handled=true;return;} if (e.Key != Key.Escape || !Editing || e.Handled || DragPreview.Active) return; e.Handled = true; if (CloseSelectionList() || CloseFlyouts()) return; if (active != null) Back(); else Finish(false); }
     public void Apply(CanvasLayout? value)
@@ -180,32 +241,37 @@ public sealed partial class SnapBoard : UserControl
     }
     public void Finish(bool save)
     {
-        if (!Editing) return; Editing = false; CloseInspector(); active = null; path.Clear(); dragOriginal = null; dragSlots.Clear();
+        if (!Editing) return; Editing = false; CloseInspector(); CloseFlyouts(); active = null; path.Clear(); dragOriginal = null; dragSlots.Clear();
         CompletePlacement(save);
         foreach (var group in AllGroups) group.SetEditing(null);
         if (!save) Apply(original); else Render(); Finished?.Invoke(save); ModeChanged?.Invoke();
     }
     public void Enter(string id) { if (!Editing) return; var card=cards.FirstOrDefault(c=>c.Id==id);if(card?.Options!=null)ShowOptions(card.Options);else if(tiles.TryGetValue(id,out var tile))SelectElement(tile); }
+    private void OpenLevel(string id)
+    {
+        if(!Editing||!InlineEditor)return;
+        active=id;path.Clear();Render();ModeChanged?.Invoke();
+    }
     public void Back() { if(path.Count>0)path.Pop();else active=null; Render(); ModeChanged?.Invoke(); }
     private void Hide(string id) { BeginOperation();state.Blocks.First(x => x.Id == id).Visible = false; Render();EndOperation(); }
     private void Render()
     {
         selectedElement?.SetSelected(false); selectedElement=null; inspectorDetail="";
-        foreach (var group in AllGroups) group.SetEditing(Editing ? values => { state.Elements[group.Id] = values; RenderLibrary(); } : null);
+        foreach (var group in AllGroups) group.SetEditing(Editing && (UsesInspector||ActiveGroups.Contains(group)) ? values => { state.Elements[group.Id] = values; RenderLibrary(); } : null);
         ArrangeBlocks(); RenderToolbar();
     }
     private void ArrangeBlocks()
     {
-        canvas.Children.Clear();canvas.Layout=state;canvas.SingleColumn=SingleColumn;
+        canvas.Children.Clear();canvas.Layout=state;canvas.SingleColumn=SingleColumn;UpdateMixerSurfaces();
         foreach(var block in state.Blocks) {
             if(!tiles.TryGetValue(block.Id,out var tile))continue;
-            tile.SetSize(block.Size);tile.Visibility=block.Visible?Visibility.Visible:Visibility.Collapsed;tile.SetEditing(Editing);tile.Dim(false);canvas.Children.Add(tile);
+            tile.SetSize(block.Size);tile.Visibility=block.Visible?Visibility.Visible:Visibility.Collapsed;tile.SetEditing(Editing&&(UsesInspector||active==null));tile.Dim(Editing&&!UsesInspector&&active!=null&&active!=block.Id);canvas.Children.Add(tile);
         }
         PrepareRestoredCards();
     }
 
     internal void ShowDragTools(bool dragging) { if (dragging) CloseFlyouts(); toolbarSurface.Visibility = Editing && (UsesInspector || !dragging) ? Visibility.Visible : Visibility.Collapsed; }
-    internal bool CloseFlyouts() { if (UsesInspector && inspectorDetail.Length>0) { inspectorDetail=""; RenderInspector(); return true; } bool open = libraryPopup.IsOpen || optionsPopup.IsOpen || currentMenu?.IsOpen == true; libraryPopup.IsOpen = optionsPopup.IsOpen = false; if (currentMenu != null) currentMenu.IsOpen = false; return open; }
+    internal bool CloseFlyouts() { if (UsesInspector && inspectorDetail.Length>0) { inspectorDetail=""; RenderInspector(); return true; } bool open = inlineLibrary.Visibility==Visibility.Visible || libraryPopup.IsOpen || optionsPopup.IsOpen || currentMenu?.IsOpen == true; inlineLibrary.Visibility=Visibility.Collapsed; libraryPopup.IsOpen = optionsPopup.IsOpen = false; if (currentMenu != null) currentMenu.IsOpen = false; return open; }
     private void RenderToolbar()
     {
         if (UsesInspector) { RenderInspector(); return; }
@@ -214,24 +280,36 @@ public sealed partial class SnapBoard : UserControl
         var actions = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         var grip = Text("⠿"); grip.FontSize = 18; grip.Margin = new Thickness(4, 0, 8, 0); grip.Cursor = Cursors.SizeAll; grip.ToolTip = "Перетащить панель редактора";
         toolsLayer.MakeDraggable(grip); actions.Children.Add(grip);
-        if (current != null) actions.Children.Add(Button("←", Back, path.Count>0 ? "На уровень выше · Esc" : "Ко всем блокам · Esc"));
-        string fullPath=current == null ? "Все блоки" : "Внутри: " + current.Name + string.Concat(path.Reverse().Select(p=>" › "+p.Name));
-        var heading = Text(path.Count>0 ? "Внутри: … › "+path.Peek().Name : fullPath); heading.FontWeight = FontWeights.SemiBold; heading.MaxWidth = 230; heading.TextWrapping=TextWrapping.NoWrap;heading.TextTrimming=TextTrimming.CharacterEllipsis;heading.ToolTip=fullPath;heading.Margin = new Thickness(0, 0, 10, 0); actions.Children.Add(heading);
-        addButton = Button("＋ Скрытые", () => { RenderLibrary(); optionsPopup.IsOpen = false; libraryPopup.IsOpen = !libraryPopup.IsOpen; }, current == null ? "Вернуть скрытые блоки" : "Вернуть скрытые элементы"); actions.Children.Add(addButton);
-        var done = Button("Готово", () => Finish(true)); done.SetResourceReference(StyleProperty, "AccentButton"); actions.Children.Add(done);
+        if (current != null) actions.Children.Add(Button(path.Count>0?"← Назад":"← Все блоки", Back, path.Count>0 ? "На уровень выше · Esc" : "Ко всем блокам · Esc"));
+        string fullPath=current == null ? "Все блоки" : "Внутри · " + current.Name + string.Concat(path.Reverse().Select(p=>" › "+p.Name));
+        var heading = Text(path.Count>0 ? "Внутри · "+path.Peek().Name : fullPath); heading.FontWeight = FontWeights.SemiBold; heading.MaxWidth = 230; heading.TextWrapping=TextWrapping.NoWrap;heading.TextTrimming=TextTrimming.CharacterEllipsis;heading.ToolTip=fullPath;heading.Margin = new Thickness(0, 0, 10, 0); actions.Children.Add(heading);
+        addButton = Button("＋ Скрытые", () => { RenderLibrary(); optionsPopup.IsOpen = false; inlineLibrary.Visibility=inlineLibrary.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible; }, current == null ? "Вернуть скрытые блоки" : "Вернуть скрытые элементы"); actions.Children.Add(addButton);
+        actions.Children.Add(Button("Шаг назад",Undo,"Отменить последнее изменение · Ctrl + Z"));
+        var done = Button("Сохранить", () => Finish(true)); done.SetResourceReference(StyleProperty, "AccentButton"); actions.Children.Add(done);
         actions.Children.Add(Button("Отмена", () => Finish(false), "Отменить изменения"));
-        if(current==null && Appearance!=null)actions.Children.Add(Button("Внешний вид",()=>ShowOptions(Appearance),"Прозрачность, масштаб и положение оверлея"));
-        var more = Button("⋯", () => { }); more.ToolTip = "Другие действия";
+        if(current==null && Appearance!=null)actions.Children.Add(Button("Оформление",()=>ShowOptions(Appearance),"Прозрачность, масштаб и положение оверлея"));
+        var more = Button("⋯", () => { }); more.ToolTip = AddActions.Count==0?"Другие действия":"Добавить заметку или картинку, вернуть исходный вид";
         var menu = new ContextMenu { Template = MenuTemplate }; menu.SetResourceReference(Control.BackgroundProperty, "CardBrush"); menu.SetResourceReference(Control.ForegroundProperty, "TextBrush"); menu.SetResourceReference(Control.BorderBrushProperty, "CardBorderBrush");
         if (current == null && Appearance != null) { var appearance = new MenuItem { Header = "Внешний вид оверлея" }; appearance.Click += (_, _) => ShowOptions(Appearance); menu.Items.Add(appearance); }
-        var reset = new MenuItem { Header = "Исходное расположение" }; reset.Click += (_, _) => { if (active == null) Apply(null); else { foreach (var g in ActiveGroups.SelectMany(g=>g.AllGroups)) { g.Apply(null); state.Elements[g.Id] = g.Snapshot(); } Render(); } }; menu.Items.Add(reset);
+        if(current==null)foreach(var action in AddActions.Where(a=>a.Label.StartsWith("＋"))){
+            var entry=new MenuItem{Header=action.Label};entry.Click+=(_,_)=>action.Add();menu.Items.Add(entry);
+        }
+        var reset = new MenuItem { Header = "Исходное расположение" }; reset.Click += (_, _) => { BeginOperation(); if (active == null) RestoreDefaults(); else { foreach (var g in ActiveGroups.SelectMany(g=>g.AllGroups)) { g.Apply(null); state.Elements[g.Id] = g.Snapshot(); } Render(); }EndOperation(); }; menu.Items.Add(reset);
         foreach (MenuItem item in menu.Items) item.Template = MenuItemTemplate;
         currentMenu = menu; more.AddHandler(System.Windows.Controls.Button.ClickEvent, new RoutedEventHandler((_, _) => { menu.PlacementTarget = more; menu.IsOpen = true; }), true); actions.Children.Add(more);
+        actions.Children.Add(Button("↕",toolsLayer.SwitchEdge,"Переместить панель вверх или вниз"));
         toolbar.Children.Add(actions);
+        if(inlineLibrary.Content==null){
+            ((ScrollViewer)((Border)libraryPopup.Child).Child).Content=null;
+            inlineLibrary.Content=library;
+        }
+        toolbar.Children.Add(inlineLibrary);
         toolbar.Children.Add(selectionTools); RenderSelectionTools();
         libraryPopup.PlacementTarget = addButton; optionsPopup.PlacementTarget = more; RenderLibrary();
         options.Children.Clear();
-        var option = current?.Options ?? (current == null ? Appearance : null); if (option != null) { options.Children.Add(option); if (current != null) optionsPopup.IsOpen = true; }
+        if(current==null&&AddActions.Count>0)foreach(var action in AddActions.Where(a=>!a.Label.StartsWith("＋"))){
+            var actionButton=Button(action.Label,action.Add);actions.Children.Add(actionButton);
+        }
 
     }
     private void SelectElement(EditTile tile)
@@ -245,15 +323,22 @@ public sealed partial class SnapBoard : UserControl
         if(selectedElement?.Visibility != Visibility.Visible || !selectedElement.Editable) { selectedElement?.SetSelected(false); selectedElement=null; }
         var title=Text(selectedElement == null ? (active==null ? "Выберите блок или перетащите его" : "Выберите элемент или перетащите его") : selectedElement.Title);
         title.MaxWidth=290;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=title.Text;title.Margin=new Thickness(0,0,8,0);selectionTools.Children.Add(title);
-        if(selectedElement != null)selectionTools.Children.Add(selectedElement.ContextActions());
+        if(selectedElement != null){
+            var chosen=selectedElement;
+            foreach(var (label,x,y,tip) in new[]{("←",-1,0,"Сдвинуть влево"),("↑",0,-1,"Сдвинуть вверх"),("↓",0,1,"Сдвинуть вниз"),("→",1,0,"Сдвинуть вправо")}){
+                if(active!=null&&x!=0)continue;
+                selectionTools.Children.Add(Button(label,()=>chosen.Step(x,y),tip));
+            }
+            selectionTools.Children.Add(chosen.ContextActions());
+        }
     }
     private void RenderLibrary(int? destination = null)
     {
         if (UsesInspector) { if(selectedElement?.Visibility != Visibility.Visible)selectedElement=null; RenderInspector(); return; }
         if(selectedElement != null && selectedElement.Visibility != Visibility.Visible)RenderSelectionTools();
         library.Children.Clear(); var catalog = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) }; library.Children.Add(catalog); int count = 0;
-        if (active == null) { foreach (var block in state.Blocks.Where(x => !x.Visible && tiles.ContainsKey(x.Id))) { count++; var card = cards.First(x => x.Id == block.Id); catalog.Children.Add(Button("＋ " + card.Name, () => { block.Visible = true; if (destination.HasValue) block.Zone = destination.Value; Render(); tiles[block.Id].BringIntoView(); })); } }
-        else foreach (var group in ActiveGroups) foreach (var item in group.Snapshot().Where(x => !x.Visible)) { count++; string id = item.Id; catalog.Children.Add(Button("＋ " + group.NameFor(id), () => { var values = group.Snapshot(); values.First(x => x.Id == id).Visible = true; group.Apply(values); state.Elements[group.Id] = values; RenderLibrary(); libraryPopup.IsOpen = false; })); }
+        if (active == null) { foreach (var block in state.Blocks.Where(x => !x.Visible && tiles.ContainsKey(x.Id))) { count++; var card = cards.First(x => x.Id == block.Id); catalog.Children.Add(Button("＋ " + card.Name, () => { BeginOperation();block.Visible = true; if (destination.HasValue) block.Zone = destination.Value; Render();EndOperation(); tiles[block.Id].BringIntoView(); })); } }
+        else foreach (var group in ActiveGroups) foreach (var item in group.Snapshot().Where(x => !x.Visible)) { count++; string id = item.Id; catalog.Children.Add(Button("＋ " + group.NameFor(id), () => { BeginOperation();var values = group.Snapshot(); values.First(x => x.Id == id).Visible = true; group.Apply(values); state.Elements[group.Id] = group.Snapshot(); RenderLibrary();EndOperation();inlineLibrary.Visibility=Visibility.Collapsed; libraryPopup.IsOpen = false; })); }
         if (addButton != null) addButton.Content = count > 0 ? $"＋ Скрытые · {count}" : "＋ Скрытые";
         if (count == 0) catalog.Children.Add(Text("Все доступные элементы уже на месте. Скрытые появятся здесь."));
     }
@@ -276,14 +361,26 @@ public sealed partial class SnapBoard : UserControl
         dragOriginal = state.Copy(); dragWidth = scroll.ActualWidth;
         dragSlots = state.Blocks.Where(b => b.Visible && tiles.ContainsKey(b.Id) && tiles[b.Id].HasLayoutContent && tiles[b.Id].ActualHeight > 1)
             .ToDictionary(b => b.Id, b => new Rect(tiles[b.Id].TranslatePoint(new Point(), body), tiles[b.Id].RenderSize));
-        if(!SingleColumn)placementBaseline=PositionedSnapshot();
+        if(!SingleColumn&&(!InlineEditor||HasPositions||state.Flow))placementBaseline=PositionedSnapshot();
     }
     // Resolve against the positions at grab time, never the positions created by a
     // previous preview. A stationary pointer therefore cannot undo its own move.
     private void PreviewAt(string id, Point at)
     {
         if (dragOriginal == null) return;
-        if(!SingleColumn){PreviewPosition(id,at);return;}
+        if(!SingleColumn && (!InlineEditor||dragOriginal.DesignWidth>0||dragOriginal.Flow)){PreviewPosition(id,at);return;}
+        if(!SingleColumn){
+            var slots=dragSlots.Where(p=>p.Value.Width>0&&p.Value.Height>0).ToArray();
+            if(slots.Length==0)return;
+            var over=slots.MinBy(pair=>{
+                var r=pair.Value;
+                return (at-new Point(Math.Clamp(at.X,r.Left,r.Right),Math.Clamp(at.Y,r.Top,r.Bottom))).LengthSquared;
+            });
+            if(over.Key==id){SetPreview(dragOriginal.Copy());return;}
+            // Swap the two slots. Other columns remain populated and keep their
+            // relative order. No authored coordinates or pixel sizes are introduced.
+            SwapSlots(dragOriginal,id,over.Key);return;
+        }
         var hit=dragSlots.OrderBy(x=>{var r=x.Value;return(new Point(Math.Clamp(at.X,r.Left,r.Right),Math.Clamp(at.Y,r.Top,r.Bottom))-at).LengthSquared;}).FirstOrDefault();
         if(hit.Key==null)return;
         if(hit.Key==id){SetPreview(dragOriginal.Copy());return;}
@@ -293,6 +390,27 @@ public sealed partial class SnapBoard : UserControl
         PreviewFromBaseline(id,hit.Key,target.Zone,after,false);
     }
 
+    private void SwapSlots(CanvasLayout source,string first,string second)
+    {
+        var next=source.Copy();int a=next.Blocks.FindIndex(b=>b.Id==first),b=next.Blocks.FindIndex(x=>x.Id==second);
+        if(a<0||b<0||a==b)return;
+        var one=next.Blocks[a];var two=next.Blocks[b];
+        (one.Zone,two.Zone)=(two.Zone,one.Zone);
+        (next.Blocks[a],next.Blocks[b])=(two,one);
+        SetPreview(next);
+    }
+    private void MoveSlot(string id,Vector delta)
+    {
+        var tile=tiles[id];
+        var center=tile.TranslatePoint(new Point(tile.ActualWidth/2,tile.ActualHeight/2),body);
+        var candidates=tiles.Where(p=>p.Key!=id&&p.Value.Visibility==Visibility.Visible&&p.Value.HasLayoutContent&&p.Value.ActualHeight>1)
+            .Select(p=>(p.Key,d:p.Value.TranslatePoint(new Point(p.Value.ActualWidth/2,p.Value.ActualHeight/2),body)-center))
+            .Where(item=>Vector.Multiply(delta,item.d)>0&&
+                (delta.X!=0?Math.Abs(item.d.X)>canvas.ActualWidth*.25:Math.Abs(item.d.Y)>24))
+            .OrderBy(item=>Math.Abs(item.d.X)*(delta.X!=0?1:3)+Math.Abs(item.d.Y)*(delta.Y!=0?1:3)).ToArray();
+        if(candidates.Length==0)return;
+        BeginOperation();SwapSlots(state,id,candidates[0].Key);EndOperation();tile.Focus();tile.BringIntoView();
+    }
     private void PreviewFromBaseline(string id, string? target, int zone, bool after, bool swap)
     {
         var next = (dragOriginal ?? state).Copy();

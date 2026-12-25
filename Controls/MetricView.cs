@@ -17,18 +17,52 @@ public sealed class MetricPlot : FrameworkElement
     public Brush Stroke {get;set;}=Brushes.DeepSkyBlue;
     public double? Minimum {get;set;}
     public double? Maximum {get;set;}
+    public bool ScaleMarks {get;set;}
     public bool Bar {get;set;}
     public void SetValues(double?[] values){samples=values;InvalidateVisual();}
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);double w=ActualWidth,h=ActualHeight;if(w<=0||h<=0)return;
-        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(24,160,180,200)),null,new Rect(0,0,w,h));
-        var valid=samples.Where(x=>x.HasValue&&double.IsFinite(x.Value)).Select(x=>x!.Value).ToArray();if(valid.Length==0)return;
+        if(!ScaleMarks&&h<40)dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(24,160,180,200)),null,new Rect(0,0,w,h));
+        var valid=samples.Where(x=>x.HasValue&&double.IsFinite(x.Value)).Select(x=>x!.Value).ToArray();if(valid.Length==0){
+            if(ScaleMarks){
+                var empty=new FormattedText("Пока нет данных",CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),14,(Brush)FindResource("SubTextBrush"),VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                dc.DrawText(empty,new Point((w-empty.Width)/2,h/2-9));
+            }
+            return;
+        }
         double lo=Minimum??Math.Min(0,valid.Min()),hi=Maximum??Math.Max(lo+1,valid.Max()*1.1);if(hi<=lo)hi=lo+1;
-        double Y(double v)=>h-2-Math.Clamp((v-lo)/(hi-lo),0,1)*Math.Max(0,h-4);
-        if(Bar){var last=samples.LastOrDefault();if(last.HasValue)dc.DrawRectangle(Stroke,null,new Rect(0,0,w*Math.Clamp((last.Value-lo)/(hi-lo),0,1),h));return;}
-        var pen=new Pen(Stroke,1.5);Point? previous=null;
-        for(int i=0;i<samples.Length;i++){if(samples[i] is not { } v||!double.IsFinite(v)){previous=null;continue;}var p=new Point(samples.Length>1?w*i/(samples.Length-1):w,Y(v));if(previous.HasValue)dc.DrawLine(pen,previous.Value,p);previous=p;}
+        double pad=ScaleMarks?7:2;double Y(double v)=>h-pad-Math.Clamp((v-lo)/(hi-lo),0,1)*Math.Max(0,h-2*pad);
+        if(Bar){var last=samples.LastOrDefault();if(last.HasValue && double.IsFinite(last.Value))dc.DrawRectangle(Stroke,null,new Rect(0,0,w*Math.Clamp((last.Value-lo)/(hi-lo),0,1),h));return;}
+        if(ScaleMarks){
+            w=Math.Max(1,w-49);
+            for(int i=0;i<5;i++){
+                double y=(h-14)*i/4+7;
+                dc.DrawLine(new Pen((Brush)FindResource("TrackBrush"),.75),new Point(0,y),new Point(w,y));
+                var label=new FormattedText(((hi-(hi-lo)*i/4).ToString("0.#")+(Maximum==100?"%":"")),CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),11,(Brush)FindResource("SubTextBrush"),VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                dc.DrawText(label,new Point(w+8,y-label.Height/2));
+            }
+        }
+        var path=new StreamGeometry();
+        using(var line=path.Open()){
+            bool drawing=false;
+            double end=0;
+            for(int i=0;i<samples.Length;i++){
+                if(samples[i] is not double v || !double.IsFinite(v)){
+                    if(drawing)line.LineTo(new Point(end,h),false,false);
+                    drawing=false;continue;
+                }
+                end=samples.Length>1?w*i/(samples.Length-1):w;
+                if(!drawing)line.BeginFigure(new Point(end,h),true,false);
+                line.LineTo(new Point(end,Y(v)),drawing,false);
+                drawing=true;
+            }
+            if(drawing)line.LineTo(new Point(end,h),false,false);
+        }
+        if(ScaleMarks||h>40){
+            dc.PushOpacity(.105);dc.DrawGeometry(Stroke,null,path);dc.Pop();
+        }
+        dc.DrawGeometry(null,new Pen(Stroke,ScaleMarks?2:1.5){LineJoin=PenLineJoin.Round},path);
     }
 }
 public sealed class MetricView : Border
@@ -70,7 +104,7 @@ public sealed class MetricView : Border
         {
             bool paired=profile.Presentation=="Compact"||profile.Direction=="Inline";
             values.TryGetValue(row.Tile.MetricId,out var metric);row.Label.Text=Caption(row.Tile.Label.Length>0?row.Tile.Label:metric?.Name??"Датчик недоступен",paired);
-            row.Value.Text=MetricText.Format(stale?null:metric?.Value,metric?.Unit??"",profile.ShowUnits);
+            row.Value.Text=MetricText.DisplayValue(row.Tile.MetricId,metric,snapshot?.Status,stale,profile.ShowUnits);
             if(paired){
                 string unit=profile.ShowUnits?metric?.Unit??"":"";
                 // Reserve a realistic number of digits, trailing the value rather than

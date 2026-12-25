@@ -9,6 +9,10 @@ namespace GraphiteCompanion.Services
     public enum AutoClickButton { Left, Right, Middle }
     public sealed record AutoClickerSettings
     {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool HoldEnabled { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public int[]? HeldKeys { get; set; }
         public bool HoldToRun { get; set; }
         public bool TimeLimited { get; set; }
         public int RunSeconds { get; set; } = 30;
@@ -25,6 +29,7 @@ namespace GraphiteCompanion.Services
 
         public AutoClickerSettings Normalize() => this with
         {
+            HeldKeys = HeldKeys == null ? null : HoldKeys.Normalize(HeldKeys),
             RunSeconds = Math.Clamp(RunSeconds, 1, 86400),
             IntervalMs = Math.Clamp(IntervalMs, 10, 3_600_000),
             RepeatCount = Math.Clamp(RepeatCount, 1, 1_000_000),
@@ -38,10 +43,10 @@ namespace GraphiteCompanion.Services
     {
         AutoClickResult Click(AutoClickerSettings settings);
     }
-    public sealed record AutoClickerState(bool Running, long Completed, bool WaitingForTarget, DateTimeOffset StartsAt, string? Error, double? RemainingSeconds = null);
+    public sealed record AutoClickerState(bool Running, long Completed, bool WaitingForTarget, DateTimeOffset StartsAt, string? Error, double? RemainingSeconds = null, bool Holding = false);
 
-    /// <summary>One cancellable worker, no held mouse buttons and no UI-thread click loop.</summary>
-    public sealed class AutoClickerService : IDisposable
+    /// <summary>One cancellable worker shared by click and hold modes.</summary>
+    public sealed partial class AutoClickerService : IDisposable
     {
         private readonly object gate = new();
         private readonly IAutoClickInput input;
@@ -61,11 +66,20 @@ namespace GraphiteCompanion.Services
             {
                 if (disposed || state.Running) return false;
                 var options = settings.Normalize(); // snapshot: editing cannot change an in-flight click
+                var target = IntPtr.Zero;
+                if (options.HoldEnabled)
+                {
+                    if (input is not IHoldInput keyboard) return false;
+                    options.HeldKeys = (int[])HoldKeys.Normalize(options.HeldKeys).Clone();
+                    if (options.HeldKeys.Length == 0) return false;
+                    target = keyboard.Target;
+                    if (target == IntPtr.Zero) options.StartDelayMs = Math.Max(3000, options.StartDelayMs);
+                }
                 durationSeconds = options.TimeLimited ? options.RunSeconds : null; runClock = null;
                 cancellation = new CancellationTokenSource();
                 var token = cancellation.Token;
                 state = new(true, 0, false, DateTimeOffset.UtcNow.AddMilliseconds(options.StartDelayMs), null);
-                worker = Task.Run(() => Run(options, token));
+                worker = Task.Run(() => Run(options, target, token));
                 return true;
             }
         }
@@ -76,10 +90,15 @@ namespace GraphiteCompanion.Services
             lock (gate) cancellation?.Cancel();
         }
 
-        private async Task Run(AutoClickerSettings options, CancellationToken token)
+        private async Task Run(AutoClickerSettings options, IntPtr target, CancellationToken token)
         {
             try
             {
+                if (options.HoldEnabled)
+                {
+                    await RunHold(options, target, token).ConfigureAwait(false);
+                    return;
+                }
                 await Task.Delay(options.StartDelayMs, token).ConfigureAwait(false);
                 var elapsed = Stopwatch.StartNew();
                 lock (gate) runClock = elapsed;
@@ -117,7 +136,7 @@ namespace GraphiteCompanion.Services
                 lock (gate)
                 {
                     runClock?.Stop();
-                    state = state with { Running = false, WaitingForTarget = false };
+                    state = state with { Running = false, WaitingForTarget = false, Holding = false };
                     cancellation?.Dispose();
                     cancellation = null;
                 }
@@ -127,7 +146,7 @@ namespace GraphiteCompanion.Services
         public void Dispose() { lock (gate) { disposed = true; cancellation?.Cancel(); } }
     }
 
-    public sealed class WindowsAutoClickInput : IAutoClickInput
+    public sealed partial class WindowsAutoClickInput : IAutoClickInput
     {
         internal static readonly UIntPtr Marker = new(0x5348434C);
         [StructLayout(LayoutKind.Sequential)] public struct ScreenPoint { public int X, Y; }

@@ -16,6 +16,18 @@ namespace GraphiteCompanion
     public partial class MainWindow
     {
         private int mixerTick;
+        private long nextMixerLog;
+        private bool mixerUnavailable;
+
+        // A temporary loss of the audio endpoint can fail both polling paths.
+        // Leave the stored mix intact and retry on the next poll.
+        private void ReportMixerIssue(Exception error)
+        {
+            long now=Environment.TickCount64;
+            if(now<nextMixerLog)return;
+            nextMixerLog=now+60000;
+            SettingsStore.LogError(error);
+        }
 
         /// <summary>Called from the 1-second poll timer.</summary>
         private void FunTick()
@@ -24,7 +36,7 @@ namespace GraphiteCompanion
             if (++mixerTick % 3 == 0 && session != null && settings.AppVolumes.Count > 0)
             {
                 try { AppVolumeMixer.ApplyRemembered(session.Info.Id, settings.AppVolumes); }
-                catch (Exception ex) { SettingsStore.LogError(ex); }
+                catch (Exception ex) { ReportMixerIssue(ex); }
             }
         }
 
@@ -46,27 +58,60 @@ namespace GraphiteCompanion
 
         // ===================== Per-program volume =====================
 
+        private long nextAppPoll;
+        private string? homeDeviceId;
+        private List<AppVolumeInfo> homeLevels = new();
+
+        private void RefreshHomeApps_Click(object sender, RoutedEventArgs e) => RefreshHomeApps(true);
+
+        private void RefreshHomeApps(bool force = false)
+        {
+            string? id = session?.Info.Id;
+            if (id == homeDeviceId && !force &&
+                (HomeApps.IsMouseCaptureWithin || Environment.TickCount64 < nextAppPoll)) return;
+            nextAppPoll = Environment.TickCount64 + 3000;
+            var apps = ReadMixer(id);
+            HomeEmpty.Text=mixerUnavailable?"Микшер временно недоступен. Повторяем подключение…":"Здесь появятся приложения, в которых играет звук.";
+            if (!force && id == homeDeviceId && apps.Count == homeLevels.Count &&
+                apps.Zip(homeLevels).All(x => x.First.Process == x.Second.Process && x.First.Title == x.Second.Title &&
+                    x.First.Volume == x.Second.Volume && x.First.Muted == x.Second.Muted && x.First.IconPath == x.Second.IconPath)) return;
+            homeDeviceId = id;
+            homeLevels = apps;
+            HomeEmpty.Visibility = apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            DrawMixer(HomeApps, id, apps, true);
+        }
+
+        private List<AppVolumeInfo> ReadMixer(string? deviceId)
+        {
+            mixerUnavailable=false;
+            if (deviceId == null) return new();
+            try { return AppVolumeMixer.List(deviceId); }
+            catch (Exception ex) { mixerUnavailable=true; ReportMixerIssue(ex); return new(); }
+        }
+
         private void RefreshMixer()
         {
-            MixerList.Children.Clear();
-            if (session == null) { MixerEmpty.Visibility = Visibility.Visible; return; }
-            List<AppVolumeInfo> apps;
-            try { apps = AppVolumeMixer.List(session.Info.Id); }
-            catch (Exception ex) { SettingsStore.LogError(ex); apps = new(); }
+            string? id = session?.Info.Id;
+            var apps = ReadMixer(id);
+            MixerEmpty.Text=mixerUnavailable?"Микшер временно недоступен. Нажмите «Обновить».":"Здесь появятся приложения со звуком. Включите звук и нажмите «Обновить».";
             MixerEmpty.Visibility = apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            string deviceId = session.Info.Id;
+            DrawMixer(MixerList, id, apps, false);
+        }
 
+        internal void DrawMixer(StackPanel host, string? deviceId, List<AppVolumeInfo> apps, bool home, bool compact = false)
+        {
+            host.Children.Clear();
             foreach (var app in apps)
             {
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = home ? new GridLength(compact ? 1.16 : .88, GridUnitType.Star) : new GridLength(180) });
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 row.Children.Add(AppIcons.Tile(app.IconPath, app.IsSystemSounds));
-                var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+                var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) };
                 title.Children.Add(new TextBlock { Text = app.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
                 var sub = new TextBlock
                 {
@@ -75,7 +120,8 @@ namespace GraphiteCompanion
                     FontSize = 11,
                 };
                 sub.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
-                title.Children.Add(sub);
+                if (!compact) title.Children.Add(sub);
+                HelpTips.Set(title,app.Title);
                 Grid.SetColumn(title, 1);
                 row.Children.Add(title);
 
@@ -86,25 +132,38 @@ namespace GraphiteCompanion
                     ToolTip = "Выключить звук программы",
                 };
                 mute.SetResourceReference(StyleProperty, "IconToggle");
-                Grid.SetColumn(mute, 2);
+                Grid.SetColumn(mute, 4);
                 row.Children.Add(mute);
+                System.Windows.Automation.AutomationProperties.SetName(mute, "Без звука · " + app.Title);
 
                 var slider = new Slider { Value = app.Volume, VerticalAlignment = VerticalAlignment.Center };
                 HelpTips.Set(slider, "Громкость только этой программы на выбранном устройстве. Остальные программы не меняются. Для обычных приложений уровень запоминается; 100% убирает дополнительное уменьшение громкости.");
                 slider.SetResourceReference(StyleProperty, "VolumeSlider");
-                Grid.SetColumn(slider, 3);
+                Grid.SetColumn(slider, 2);
+                System.Windows.Automation.AutomationProperties.SetName(slider, "Громкость · " + app.Title);
                 row.Children.Add(slider);
 
                 var value = new TextBlock { Text = $"{app.Volume}%", TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
-                Grid.SetColumn(value, 4);
+                Grid.SetColumn(value, 3);
                 row.Children.Add(value);
 
                 string process = app.Process;
+                bool syncingSlider=false;
                 slider.ValueChanged += (_, ev) =>
                 {
                     int v = (int)Math.Round(ev.NewValue);
                     value.Text = $"{v}%";
-                    try { AppVolumeMixer.Set(deviceId, process, v, null); } catch { }
+                    if (syncingSlider) return;
+                    void ResetLevel(){
+                        syncingSlider=true;
+                        try { slider.Value=app.Volume; } finally { syncingSlider=false; }
+                        nextAppPoll=0;
+                    }
+                    if (deviceId == null || session?.Info.Id != deviceId) { ResetLevel(); return; }
+                    try { AppVolumeMixer.Set(deviceId, process, v, null); }
+                    catch (Exception ex) { ResetLevel();ReportMixerIssue(ex);return; }
+                    app.Volume = v;
+                    if(home && !compact) nextAppPoll=Environment.TickCount64+3000;
                     if (!app.IsSystemSounds)
                     {
                         if (v == 100) settings.AppVolumes.Remove(process); else settings.AppVolumes[process] = v;
@@ -114,17 +173,25 @@ namespace GraphiteCompanion
                 };
                 mute.Click += (_, _) =>
                 {
-                    bool m = mute.IsChecked == true;
+                    if (deviceId != null && session?.Info.Id == deviceId)
+                    {
+                        try {
+                            AppVolumeMixer.Set(deviceId, process, null, mute.IsChecked==true);
+                            app.Muted = mute.IsChecked==true;
+                        } catch(Exception ex){ ReportMixerIssue(ex); }
+                    }
+                    bool m = app.Muted;
+                    mute.IsChecked=m;
                     ((TextBlock)mute.Content).Text = m ? "" : "";
                     HelpTips.Set(mute, m ? "Включить звук этой программы. Остальные приложения не изменятся." : "Выключить звук только этой программы. Уровень её громкости сохраняется.");
-                    try { AppVolumeMixer.Set(deviceId, process, null, m); } catch { }
                 };
 
                 HelpTips.Set(mute, app.Muted ? "Включить звук этой программы. Остальные приложения не изменятся." : "Выключить звук только этой программы. Уровень её громкости сохраняется.");
 
-                var card = new Border { Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(12), Child = row };
+                var card = new Border { MinHeight = compact ? 39 : home ? 50 : 0, Padding = home ? new Thickness(1, 4, 0, 4) : new Thickness(16, 10, 16, 10), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(12), Child = row };
                 card.SetResourceReference(Border.BackgroundProperty, "CardBrush");
-                MixerList.Children.Add(card);
+                if(home && !compact) card.MinHeight=HomePrimary.ActualHeight<308?40:50;
+                host.Children.Add(card);
             }
         }
 
@@ -160,16 +227,6 @@ namespace GraphiteCompanion
             ScheduleSave();
             RefreshDevices(force: true);
             NotifyChange("Звук: " + (session?.Info.Name ?? ""), "");
-        }
-
-        /// <summary>Sets a program's volume on the selected device and (optionally) remembers it.</summary>
-        public void SetAppVolume(string process, int volume, bool remember)
-        {
-            if (session == null) return;
-            try { AppVolumeMixer.Set(session.Info.Id, process, volume, null); } catch { }
-            if (!remember) return;
-            if (volume == 100) settings.AppVolumes.Remove(process); else settings.AppVolumes[process] = volume;
-            ScheduleSave();
         }
 
         // ===================== Overlay (Win+G style) =====================

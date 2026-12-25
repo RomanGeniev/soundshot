@@ -24,6 +24,7 @@ public partial class MainWindow
     private readonly DispatcherTimer metricsWatchdog=new(){Interval=TimeSpan.FromSeconds(1)};
     private string metricsOutputStatus="";
     private bool metricsStale;
+    private long lastOutputUpdate;
     private MetricsLogWriter? metricsLog;
     private bool metricsLogBusy;
     private void InitMonitoring()
@@ -34,10 +35,10 @@ public partial class MainWindow
         PageMonitoring.Content=monitoringPanel;monitoringPanel.Apply(monitorOptions);
         monitoringPanel.LogRequested+=async()=>await ToggleMetricsLog();
         IsVisibleChanged+=(_,_)=>RefreshMonitoringLifetime();StateChanged+=(_,_)=>RefreshMonitoringLifetime();
-        metricsWatchdog.Tick+=(_,_)=>{bool stale=metricsSnapshot==null||DateTime.UtcNow-metricsSnapshot.Timestamp>TimeSpan.FromSeconds(10);if(stale&&!metricsStale){metricsStale=true;RenderMetrics();}};
+        metricsWatchdog.Tick+=(_,_)=>{bool stale=metricsSnapshot==null||DateTime.UtcNow-metricsSnapshot.Timestamp>TimeSpan.FromSeconds(10);if(stale&&!metricsStale){metricsStale=true;RenderMetrics();}else if(monitorOptions.ShowOverlay&&Environment.TickCount64-lastOutputUpdate>=950)UpdateMetricsPresentation(false);};
         RefreshMetricsOutput();RefreshMonitoringLifetime();
     }
-    private bool MonitoringNeeded=>!shutdownStarted&&(metricsLog is {Running:true}||monitorOptions.ShowOverlay||monitoringEditor!=null||metricsPlacement!=null||IsVisible&&WindowState!=WindowState.Minimized&&layoutPage=="Monitoring");
+    private bool MonitoringNeeded=>!shutdownStarted&&(metricsLog is {Running:true}||monitorOptions.ShowOverlay||monitoringEditor!=null||metricsPlacement!=null||IsVisible&&WindowState!=WindowState.Minimized&&layoutPage is "Monitoring" or "Home");
     private async void RefreshMonitoringLifetime()
     {
         if(monitoring==null)return;bool needed=MonitoringNeeded;
@@ -54,7 +55,7 @@ public partial class MainWindow
     private void RenderMetrics()
     {
         if(shutdownStarted)return;
-        if(monitorOptions.ShowOverlay&&monitorOptions.Renderer=="RTSS")metricsOutputStatus=rtssOutput.Publish(monitorOptions.Current,metricsSnapshot);
+        UpdateMetricsPresentation(false);
         if(monitoringPanel is {IsVisible:true})monitoringPanel.Update(metricsSnapshot,metricsHistory,metricsOutputStatus);
         metricsOverlay?.Update(metricsSnapshot,metricsHistory);monitoringEditor?.Update(metricsSnapshot,metricsHistory);metricsPlacement?.Update(metricsSnapshot,metricsHistory);
     }
@@ -71,20 +72,59 @@ public partial class MainWindow
     private void RefreshMetricsOutput()
     {
         if(shutdownStarted)return;
-        metricsOutputStatus="";
-        if(monitorOptions.ShowOverlay&&monitorOptions.Renderer=="Window"&&metricsPlacement==null)
+        UpdateMetricsPresentation(true);
+        if (monitoringPanel is { IsVisible: true }) monitoringPanel.Update(metricsSnapshot, metricsHistory, metricsOutputStatus);
+    }
+
+    private void UpdateMetricsPresentation(bool profileChanged)
+    {
+        lastOutputUpdate = Environment.TickCount64;
+        metricsOutputStatus = "";
+        if (!monitorOptions.ShowOverlay || metricsPlacement != null)
         {
-            if(metricsOverlay==null){metricsOverlay=new();metricsOverlay.Closed+=(_,_)=>metricsOverlay=null;}
-            metricsOverlay.Apply(monitorOptions.Current);
+            rtssOutput.Dispose();
+            metricsOverlay?.Close();
+            return;
         }
-        else{metricsOverlay?.Close();metricsOverlay=null;}
-        if(!monitorOptions.ShowOverlay||monitorOptions.Renderer!="RTSS")rtssOutput.Dispose();RenderMetrics();
+
+        var foreground = GetForegroundWindow();
+        GetWindowThreadProcessId(foreground, out uint pid);
+        bool external = foreground != IntPtr.Zero && pid != 0 && pid != Environment.ProcessId;
+        bool explicitRtss = monitorOptions.Renderer == "RTSS";
+        bool fullscreen = external && MetricsOverlay.FullscreenOnSelectedMonitor(foreground, monitorOptions.Current.Monitor);
+        if (explicitRtss || fullscreen && RtssOutput.ReadFrames((int)pid, 0, out _, out _))
+        {
+            metricsOutputStatus = rtssOutput.Publish(monitorOptions.Current, metricsSnapshot, out bool accepted);
+            if (accepted || explicitRtss)
+            {
+                metricsOverlay?.Close();
+                return;
+            }
+        }
+
+        rtssOutput.Dispose();
+        if (metricsOverlay != null && metricsOverlay.GameSurface != fullscreen) metricsOverlay.Close();
+        if (metricsOverlay == null)
+        {
+            metricsOverlay = new MetricsOverlay(gameSurface: fullscreen);
+            metricsOverlay.Closed += (_, _) => metricsOverlay = null;
+            profileChanged = true;
+        }
+        if (profileChanged)
+        {
+            metricsOverlay.Apply(monitorOptions.Current);
+            metricsOverlay.Update(metricsSnapshot, metricsHistory);
+        }
+        if (external) metricsOverlay.EnsureAbove(foreground);
     }
     private void EditMonitoring()
     {
-        if(shutdownStarted)return;if(monitoringEditor!=null){monitoringEditor.Show();monitoringEditor.Activate();return;}
+        if(shutdownStarted)return;
+        if(metricsPlacement!=null){metricsPlacement.Activate();return;}
+        if(monitoringEditor!=null){monitoringEditor.Show();monitoringEditor.Activate();return;}
         var catalog=metricsSnapshot?.Values??new List<MetricValue>{new("system/cpu","Система","CPU","%",null),new("system/gpu/load","GPU","GPU","%",null),new("system/memory/used","Система","Оперативная память","ГБ",null),new("frames/fps","Игра","FPS","кадр/с",null),new("frames/time","Игра","Время кадра","мс",null),new("frames/low","Игра","1% low","кадр/с",null)};
-        monitoringEditor=new(monitorOptions,catalog,SaveMonitoring,(profile,done)=>
+        string activeAtOpen = monitorOptions.ActiveProfile;
+        monitoringEditor=new(monitorOptions,catalog,edited => SaveMonitoring(monitorOptions.WithEditedProfiles(edited, activeAtOpen)),(profile,done)=>
         {
             metricsOverlay?.Close();metricsOverlay=null;metricsPlacement=new(true);var placement=metricsPlacement;
             placement.Closed+=(_,_)=>{metricsPlacement=null;if(!shutdownStarted)done(placement.Accepted?placement.Result:null);RefreshMetricsOutput();RefreshMonitoringLifetime();};

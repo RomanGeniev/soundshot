@@ -62,7 +62,9 @@ public sealed class ViewLayoutGroup
     public void Expand()
     {
         if (nested.Count>0) return;
-        for(int i=0;i<wrappers.Length;i++) { var groups=CanvasParts.Discover(Id+"."+i,wrappers[i].Element); nested[i]=groups; wrappers[i].SetInnerAvailable(groups.Count>0); foreach(var group in groups)group.Expand(); }
+        for(int i=0;i<wrappers.Length;i++) { var groups=CanvasParts.Discover(Id+"."+i,wrappers[i].Element); nested[i]=groups; wrappers[i].SetInnerAvailable(groups.Count>0);
+            var wrapper=wrappers[i];
+            if(groups.Count>0)wrapper.OpenChildren=()=>EnterRequested?.Invoke(wrapper.Title,groups); foreach(var group in groups)group.Expand(); }
     }
     public string Id { get; }
     public string Title { get; }

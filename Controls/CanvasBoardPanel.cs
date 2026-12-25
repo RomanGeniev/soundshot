@@ -13,10 +13,30 @@ internal sealed class CanvasBoardPanel:Panel
     public CanvasLayout Layout {get;set;}=new();
     public double LeftWeight {get;set;}=1;
     public double RightWeight {get;set;}=1;
+    internal bool OverlayBoard {get;set;}
     public bool SingleColumn {get;set;}
     public string? MovingId {get;set;}
     public double Fit {get;private set;}=1;
     private readonly Dictionary<UIElement,Rect> slots=new();
+    internal bool StudioColumns=>OverlayBoard && !Layout.Flow && Layout.DesignWidth==0 && !SingleColumn && ActualWidth>=675;
+    protected override void OnRender(System.Windows.Media.DrawingContext dc)
+    {
+        base.OnRender(dc);
+        if(!StudioColumns)return;
+        // A shared plate groups the independent mixer controls. Never draw across a
+        // custom position, an attachment, or the full-width transport.
+        foreach(int zone in new[]{1,2}){
+            Rect plate=Rect.Empty;
+            foreach(var pair in slots){
+                if(pair.Key is not EditTile t||t.Id is not ("output" or "sound" or "volume" or "apps" or "voice"))continue;
+                if(Layout.Blocks.Find(b=>b.Id==t.Id)?.Zone!=zone)continue;
+                plate.Union(pair.Value);
+            }
+            if(plate.IsEmpty)continue;
+            plate.Height=Math.Max(0,plate.Height-10);
+            dc.DrawRoundedRectangle((System.Windows.Media.Brush)FindResource(zone==1?"StudioOutputBrush":"CardBrush"),new System.Windows.Media.Pen((System.Windows.Media.Brush)FindResource("CardBorderBrush"),1),plate,19,19);
+        }
+    }
     protected override Size MeasureOverride(Size available)
     {
         slots.Clear();double width=double.IsFinite(available.Width)?Math.Max(1,available.Width):800;
@@ -46,12 +66,20 @@ internal sealed class CanvasBoardPanel:Panel
             foreach(var pair in placed)slots[elements[pair.Key]]=pair.Value;
             return new Size(width,placed.Count==0?0:placed.Values.Max(r=>r.Bottom));
         }
+        if(SingleColumn||width<(OverlayBoard?675:790)){
+            double stack=0;foreach(var b in blocks)stack+=Measure(b,width,0,stack);
+            return new Size(width,stack);
+        }
         if(!Layout.Flow||SingleColumn)
         {
-            double top=0;foreach(var b in blocks.Where(b=>b.Zone==0))top+=Measure(b,width,0,top);
+            int firstColumn=Layout.Blocks.FindIndex(b=>b.Zone!=0);
+            bool Transport(CanvasBlock b)=>OverlayBoard&&b.Zone==0&&firstColumn>=0&&Layout.Blocks.IndexOf(b)>firstColumn;
+            double top=0;foreach(var b in blocks.Where(b=>b.Zone==0&&!Transport(b)))top+=Measure(b,width,0,top);
             bool l=blocks.Any(b=>b.Zone==1),r=blocks.Any(b=>b.Zone==2);double lw=l&&r?(width-14)*LeftWeight/(LeftWeight+RightWeight):width;
             double ly=top,ry=top;foreach(var b in blocks.Where(b=>b.Zone!=0))if(b.Zone==1)ly+=Measure(b,lw,0,ly);else ry+=Measure(b,l&&r?width-lw-14:width,l&&r?lw+14:0,ry);
-            return new Size(width,Math.Max(ly,ry));
+            double bottom=Math.Max(ly,ry);
+            foreach(var b in blocks.Where(b=>b.Zone==0&&Transport(b)))bottom+=Measure(b,width,0,bottom);
+            return new Size(width,bottom);
         }
         double x=0,y=0,rowHeight=0,pitch=(width+14)/12;
         foreach(var b in blocks)
@@ -66,7 +94,7 @@ internal sealed class CanvasBoardPanel:Panel
         }
         return new Size(width,y+rowHeight);
     }
-    protected override Size ArrangeOverride(Size final){foreach(UIElement child in Children)child.Arrange(slots.TryGetValue(child,out var r)?r:new Rect());return final;}
+    protected override Size ArrangeOverride(Size final){if(OverlayBoard)InvalidateVisual();foreach(UIElement child in Children)child.Arrange(slots.TryGetValue(child,out var r)?r:new Rect());return final;}
     // Only intersecting cards move. Sorting is from the authored baseline, so
     // repeated previews and layout passes never accumulate pushes.
     internal static Dictionary<string,Rect> Resolve(Dictionary<string,Rect> pending,string? priority)

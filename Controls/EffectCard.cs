@@ -30,8 +30,9 @@ namespace GraphiteCompanion.Controls
         {
             Definition = def;
             Style = (Style)Res("Card");
-            Margin = new Thickness(6);
-            Padding = new Thickness(12);
+            Margin = new Thickness(0);
+            CornerRadius=new CornerRadius(17);
+            Padding = new Thickness(17,14,17,14);
 
             var root = new StackPanel();
             Child = root;
@@ -51,14 +52,23 @@ namespace GraphiteCompanion.Controls
             effectIcon.SetResourceReference(TextBlock.ForegroundProperty,"AccentBrush");
             var iconBox = new Border
             {
-                Width = 28, Height = 28, CornerRadius = new CornerRadius(10),
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(10),
                 Background = (Brush)Res("InsetBrush"), VerticalAlignment = VerticalAlignment.Top,
                 Child = effectIcon,
             };
             header.Children.Add(iconBox);
 
             var titles = new StackPanel { Margin = new Thickness(8, 0, 8, 0) };
-            titles.Children.Add(new TextBlock { Text = def.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            string display=def.Title switch{
+                "Audio Brilliant"=>"Чистота звука","Smart Volume"=>"Умная громкость",
+                "Dynamic Bass"=>"Бас","Voice Clarity"=>"Чёткость голоса","Magic Voice"=>"Голосовые эффекты",_=>def.Title
+            };
+            titles.Children.Add(new TextBlock { Text = display, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            if(display!=def.Title){
+                var caption=new TextBlock{Text=def.Title,FontSize=12,Margin=new Thickness(0,3,0,0)};
+                caption.SetResourceReference(TextBlock.ForegroundProperty,"SubTextBrush");titles.Children.Add(caption);
+            }
+            titles.VerticalAlignment=VerticalAlignment.Center;
             HelpTips.Set(titles, def.Description + " Включите эффект и сравните звук на знакомой записи.");
             Grid.SetColumn(titles, 1);
             header.Children.Add(titles);
@@ -79,7 +89,27 @@ namespace GraphiteCompanion.Controls
             if (def.Params.Length > 0)
             {
                 body.Margin = new Thickness(0, 6, 0, 0);
-                root.Children.Add(body);
+                var options=new Expander{Header="Параметры",Content=body,Margin=new Thickness(0,4,0,0)};
+                var disclosure=new Button{Content="⌄",ToolTip="Параметры · "+display,Padding=new Thickness(10,4,10,5),Margin=new Thickness(0,0,8,0)};
+                disclosure.SetResourceReference(StyleProperty,"OverlayAction");
+                disclosure.Background=Brushes.Transparent;
+                System.Windows.Automation.AutomationProperties.SetName(disclosure,"Параметры · "+display);
+                header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                Grid.SetColumn(enableSwitch,3);Grid.SetColumn(disclosure,2);header.Children.Add(disclosure);
+                disclosure.Click+=(_,_)=>options.IsExpanded=!options.IsExpanded;
+                var shell=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+                    <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Expander">
+                      <ContentPresenter x:Name="area" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Visibility="Collapsed"/>
+                      <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="area" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+                    </ControlTemplate>
+                    """);
+                options.Template=shell;
+                options.Expanded+=(_,_)=>disclosure.Content="⌃";
+                options.Collapsed+=(_,_)=>disclosure.Content="⌄";
+                options.SetResourceReference(Control.ForegroundProperty,"SubTextBrush");
+                System.Windows.Automation.AutomationProperties.SetName(options,"Параметры · "+display);
+                root.Children.Add(options);
+                enableSwitch.Click+=(_,_)=>options.IsExpanded=enableSwitch.IsChecked==true;
                 foreach (var p in def.Params) AddParam(p);
             }
             UpdateLook();
@@ -200,6 +230,7 @@ namespace GraphiteCompanion.Controls
             // Parameters remain editable while bypassed: keep their names and stored
             // values readable. The switch and icon carry the enabled state instead.
             body.Opacity = 1;
+            if(body.Parent is Expander expander&&loading)expander.IsExpanded=enableSwitch.IsChecked==true;
             effectIcon.SetResourceReference(TextBlock.ForegroundProperty,enableSwitch.IsChecked == true ? "AccentBrush" : "SubTextBrush");
         }
     }

@@ -50,6 +50,7 @@ namespace GraphiteCompanion
         private sealed record MonitorItem(string Device, IntPtr Handle, System.Drawing.Rectangle Bounds, bool Primary,
             int Index, string Details)
         {
+            public string DisplayPath { get; init; } = "";
             public string Label => $"Монитор {Index + 1}";
         }
 
@@ -59,7 +60,12 @@ namespace GraphiteCompanion
         private readonly Dictionary<string, ReplayService> svcs = new();   // one recorder per monitor
         private readonly Dictionary<string, Controls.MonitorRecordingCard> recordingCards = new();
         private IEnumerable<MonitorItem> SelectedMonitors => monitors.Where(m => settings.RecordMonitors?.Contains(m.Device) == true);
-        private IEnumerable<MonitorItem> ReplayableMonitors => monitors.Where(m => svcs.TryGetValue(m.Device, out var s) && s.CanSaveReplay);
+        private readonly Dictionary<string, MonitorItem> replayDisplays = new();
+        private IEnumerable<MonitorItem> ReplayableMonitors => replayDisplays.Values.Where(m => svcs.TryGetValue(m.Device, out var s) && s.CanSaveReplay);
+        private readonly Dictionary<string, int> retryCount = new();
+        private string? recentFullScreen;
+        private long recentFullScreenAt;
+        private bool MissingDisplay => settings.ReplayEnabled && !SelectedMonitors.Any();
 
         private ReplayService Svc(MonitorItem m)
         {
@@ -73,7 +79,7 @@ namespace GraphiteCompanion
         private readonly Dictionary<string, DateTime> manualStartTimes = new();
         private bool AnyRecording => manualCaptures.Count > 0;
         private DispatcherTimer? recTimer;
-        private bool recBusy, startingReplay, recordClosed;
+        private bool savingReplay, recBusy, startingReplay, recordClosed;
         private readonly List<Task> recordingSaves = new();
         private List<MonitorItem>? pendingMonitors;
         private long displayChangeAt, handledDisplayChange;
@@ -193,8 +199,9 @@ namespace GraphiteCompanion
         private MonitorRecordSettings Rec(MonitorItem m)
         {
             settings.RecordPerMonitor ??= new();
-            if (!settings.RecordPerMonitor.TryGetValue(m.Device, out var r))
+            if (!settings.RecordPerMonitor.TryGetValue(m.Device, out var r) || r == null)
                 settings.RecordPerMonitor[m.Device] = r = new MonitorRecordSettings { Height = settings.RecordHeight, Fps = settings.RecordFps, Quality = settings.RecordQuality };
+            if (!Heights.Contains(r.Height)) r.Height = 0;
             if (!Fpss.Contains(r.Fps)) r.Fps = 60;
             r.Quality = Math.Clamp(r.Quality, 0, 2);
             return r;
@@ -202,6 +209,7 @@ namespace GraphiteCompanion
 
         private void InitRecord()
         {
+            settings.ReplaySeconds = Math.Clamp(settings.ReplaySeconds, MinReplay, MaxReplay);
             BuildDurationCombo();
             DurationCombo.SelectionChanged += (_, _) =>
             {
@@ -229,7 +237,7 @@ namespace GraphiteCompanion
             monitors = ReadMonitors() ?? new();
             // older versions stored one monitor; now it is a list (at least one is always selected)
             var sel = (settings.RecordMonitors ?? (settings.RecordMonitor != null ? new List<string> { settings.RecordMonitor } : new()))
-                .Distinct().ToList();
+                .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
             settings.RecordMonitors = sel;
             ApplyMonitorList(monitors);
 
@@ -256,7 +264,7 @@ namespace GraphiteCompanion
             UpdateRecStatus();
         }
 
-        private static List<MonitorItem>? ReadMonitors()
+        private List<MonitorItem>? ReadMonitors()
         {
             var screens = new List<(string Device, IntPtr Handle, System.Drawing.Rectangle Bounds, bool Primary)>();
             bool ok = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (handle, _, _, _) =>
@@ -268,17 +276,48 @@ namespace GraphiteCompanion
                     screens.Add((info.Device, handle, System.Drawing.Rectangle.FromLTRB(b.L, b.T, b.R, b.B), (info.Flags & 1) != 0));
                 return true;
             }, IntPtr.Zero);
-            return !ok ? null : screens.OrderBy(s => s.Bounds.Left).ThenBy(s => s.Bounds.Top)
-                .ThenBy(s => s.Device, StringComparer.Ordinal).Select((s, index) =>
-                    new MonitorItem(s.Device, s.Handle, s.Bounds, s.Primary, index,
-                        $"{s.Bounds.Width}×{s.Bounds.Height}" + (s.Primary ? " · основной" : "") + Position(index, screens.Count))).ToList();
+            if (!ok) return null;
+            var routes = HdrDisplays.RecordingDisplays();
+            var current = new List<MonitorItem>();
+            foreach (var screen in screens.OrderBy(s => s.Bounds.Left).ThenBy(s => s.Bounds.Top).ThenBy(s => s.Device, StringComparer.Ordinal))
+            {
+                routes.TryGetValue(screen.Device, out var route);
+                string device = ResolveDisplay(screen.Device, route.Key, settings.RecordDisplayPaths);
+                string label = string.IsNullOrWhiteSpace(route.Label) ? "" : route.Label + " · ";
+                int index = current.Count;
+                current.Add(new MonitorItem(device, screen.Handle, screen.Bounds, screen.Primary, index,
+                    $"{label}{screen.Bounds.Width}×{screen.Bounds.Height}" + (screen.Primary ? " · основной" : "") + Position(index, screens.Count))
+                    { DisplayPath = route.Key ?? "" });
+            }
+            return current;
+        }
+
+        internal static string ResolveDisplay(string name, string? path, Dictionary<string, string>? bindings)
+        {
+            if (bindings == null) return name;
+            if (!string.IsNullOrEmpty(path))
+                foreach (var pair in bindings)
+                    if (string.Equals(pair.Value, path, StringComparison.OrdinalIgnoreCase)) return pair.Key;
+            // Do not redirect capture to an unrelated screen that reused DISPLAYn.
+            if (!bindings.ContainsKey(name)) return name;
+            string candidate = name + "-new";
+            for (int n = 2; bindings.ContainsKey(candidate); ++n) candidate = name + "-" + n;
+            return candidate;
+        }
+
+        private void RememberDisplay(MonitorItem monitor)
+        {
+            if (string.IsNullOrEmpty(monitor.DisplayPath)) return;
+            settings.RecordDisplayPaths ??= new();
+            if (settings.RecordDisplayPaths.TryAdd(monitor.Device, monitor.DisplayPath)) ScheduleSave();
         }
 
         private void ApplyMonitorList(List<MonitorItem> current)
         {
             monitors = current;
-            if (settings.ReplayEnabled && settings.RecordMonitors!.Count == 0 && current.Count > 0)
+            if (settings.ReplayEnabled && settings.RecordMonitors!.Count == 0 && current.Count > 0 && settings.RecordDisplayPaths == null)
                 settings.RecordMonitors.Add((current.FirstOrDefault(m => m.Primary) ?? current[0]).Device);
+            foreach (var m in SelectedMonitors) if (settings.ReplayEnabled) RememberDisplay(m);
             BuildMonitorRows();
             UpdateDurationHint();
 
@@ -337,23 +376,22 @@ namespace GraphiteCompanion
 
             var before = monitors;
             if (topologyChanged) ApplyMonitorList(current);
-            // Some driver resets keep both the old size and HMONITOR. In that case Windows
-            // gives us no changed monitor to isolate, so rebind the active captures.
-            bool rebindAll = displayChanged && !topologyChanged;
+            // A display notification alone is not proof of failure. Keep healthy
+            // captures running and rebind the monitor that actually changed.
             foreach (var (device, service) in svcs)
             {
                 var monitor = current.Find(m => m.Device == device);
-                if (monitor != null && (rebindAll || !SameCaptureDisplay(before.Find(m => m.Device == device), monitor)))
+                if (monitor != null && (displayChanged || !SameCaptureDisplay(before.Find(m => m.Device == device), monitor)))
                 {
                     nextReplayAttempt.Remove(device);
                     nextRecordAttempt.Remove(device);
                 }
-                if (service.HasBufferSession && (monitor == null || rebindAll ||
+                if (service.HasBufferSession && (monitor == null ||
                     !service.BufferMatches(monitor.Handle, monitor.Bounds.Size) ||
                     !service.BufferRunning || service.BufferStalled(now, false)))
                     service.StopBuffer(preserve: true);
                 if (service.HasRecordingSession && manualCaptures.TryGetValue(device, out var active) &&
-                    (monitor == null || rebindAll || active.Monitor != monitor.Handle || active.MonitorBounds.Size != monitor.Bounds.Size ||
+                    (monitor == null || active.Monitor != monitor.Handle || active.MonitorBounds.Size != monitor.Bounds.Size ||
                      !service.Recording || service.RecordingStalled(now, false)))
                     _ = SaveInterruptedRecording(service, GameForRecording(device));
             }
@@ -361,6 +399,7 @@ namespace GraphiteCompanion
                 foreach (var m in SelectedMonitors)
                 {
                     var service = Svc(m);
+                    if (service.BufferReceivingFrames && service.HasNewFrames) retryCount.Remove(m.Device);
                     if (!service.BufferRunning && now >= nextReplayAttempt.GetValueOrDefault(m.Device))
                         StartMonitorBuffer(m, preserve: true);
                     service.PrunePreviousBuffer();
@@ -435,6 +474,7 @@ namespace GraphiteCompanion
                 card.AddQuality("Разрешение", Choices(Heights.Where(h => h == 0 || h < m.Bounds.Height).Select(h => new Option(h, h == 0 ? $"{m.Bounds.Height}p" : $"{h}p"))), r.Height, TipResolution, v => { r.Height = v; RecSettingsChanged(); });
                 card.AddQuality("Кадров/с", Choices(Fpss.Select(v => new Option(v, v.ToString()))), r.Fps, TipFps, v => { r.Fps = v; RecSettingsChanged(); });
                 card.AddQuality("Качество", Choices(Enumerable.Range(0, 3).Select(v => new Option(v, QualityNames[v]))), r.Quality, TipQuality, v => { r.Quality = v; RecSettingsChanged(); });
+                card.Selected+=()=>StudioMonitor.SelectedItem=m;
                 card.RepeatRequested += async () => await ToggleMonitorReplay(m);
                 card.SaveRequested += async () => await SaveReplayFor(m.Device);
                 card.RecordRequested += async () => await ToggleRecordingFor(m.Device);
@@ -443,6 +483,9 @@ namespace GraphiteCompanion
                 MonitorPanel.Children.Add(card); recordingCards[m.Device] = card;
             }
             if (monitors.Count == 0) MonitorPanel.Children.Add(new TextBlock { Text = "Подключённые мониторы не найдены.", Margin = new Thickness(0, 12, 0, 12) });
+            var previous=StudioMonitor.SelectedItem as MonitorItem;
+            StudioMonitor.ItemsSource=monitors;
+            StudioMonitor.SelectedItem=monitors.FirstOrDefault(m=>previous!=null&&m.Device==previous.Device&&m.DisplayPath==previous.DisplayPath)??SelectedMonitors.FirstOrDefault()??monitors.FirstOrDefault();
             SyncMonitorLayout();
             UpdateRecStatus();
         }
@@ -456,6 +499,7 @@ namespace GraphiteCompanion
             if (settings.ReplayEnabled && settings.RecordMonitors.Contains(monitor.Device))
             {
                 settings.RecordMonitors.Remove(monitor.Device);
+                replayDisplays.Remove(monitor.Device);
                 if (svcs.TryGetValue(monitor.Device, out var service)) service.StopBuffer();
                 nextReplayAttempt.Remove(monitor.Device);
                 settings.ReplayEnabled = settings.RecordMonitors.Count > 0;
@@ -463,6 +507,7 @@ namespace GraphiteCompanion
             else
             {
                 if (!settings.ReplayEnabled) settings.RecordMonitors.Clear();
+                RememberDisplay(monitor);
                 if (!settings.RecordMonitors.Contains(monitor.Device)) settings.RecordMonitors.Add(monitor.Device);
                 settings.ReplayEnabled = true;
                 await StartReplayBuffer();
@@ -478,17 +523,20 @@ namespace GraphiteCompanion
         /// Several → a picker over the game, pre-highlighting the monitor with the active window,
         /// with each monitor's number shown in its corner meanwhile. Null = cancelled.
         /// </summary>
-        private async Task<List<MonitorItem>?> ChooseMonitors(string title, string hint, List<MonitorItem>? available = null)
+        private async Task<List<MonitorItem>?> ChooseMonitors(string title, string hint, List<MonitorItem>? available = null, Dictionary<string, ReplayService.ReplaySnapshot>? clips = null)
         {
             var sel = available ?? monitors.ToList();
             if (sel.Count <= 1) return sel;
             var fg = GetForegroundWindow();
             GetWindowThreadProcessId(fg, out uint pid);
             var fgMon = fg != IntPtr.Zero && pid != Environment.ProcessId ? MonitorFromWindow(fg, 2) : IntPtr.Zero;
-            var def = sel.FirstOrDefault(m => m.Handle == fgMon) ?? sel.FirstOrDefault(m => m.Primary) ?? sel[0];
-            var choices = sel.Select(m => new Controls.MonitorPickWindow.Choice(m.Device, m.Index + 1, GameOn(m) + Position(m.Index, monitors.Count))).ToList();
+            var lastGame = clips != null && Environment.TickCount64 - recentFullScreenAt < 90000
+                ? sel.FirstOrDefault(m => m.Device == recentFullScreen) : null;
+            var def = lastGame ?? sel.FirstOrDefault(m => m.Handle == fgMon) ?? sel.FirstOrDefault(m => m.Primary) ?? sel[0];
+            var choices = sel.Select(m => new Controls.MonitorPickWindow.Choice(m.Device, m.Index + 1, clips == null ? GameOn(m) + Position(m.Index, monitors.Count)
+                : $"{clips[m.Device].Title} · {DurationLabel(clips[m.Device].Seconds)}")).ToList();
             using var badges = Controls.MonitorNumbers.Show(sel.Select(m => (m.Bounds, m.Index + 1, "")).ToList(), null, centre: false);
-            var picked = await Controls.MonitorPickWindow.Pick(title, hint, choices, def.Device, def.Bounds);
+            var picked = await Controls.MonitorPickWindow.Pick(title, hint, choices, def.Device, (monitors.FirstOrDefault(m => m.Device == def.Device) ?? monitors.FirstOrDefault(m => m.Primary) ?? def).Bounds);
             return picked == null ? null : sel.Where(m => picked.Contains(m.Device)).ToList();
         }
 
@@ -558,22 +606,40 @@ namespace GraphiteCompanion
             {
                 if (!await EnsureRecorderReady())
                 {
-                    if (!recordClosed) settings.ReplayEnabled = false;
                     return;
                 }
                 if (recordClosed || !settings.ReplayEnabled) return;
                 var sel = SelectedMonitors.ToList();
                 foreach (var kv in svcs)
                     if (settings.RecordMonitors?.Contains(kv.Key) != true) kv.Value.StopBuffer();   // monitor was unticked
-                foreach (var m in sel) StartMonitorBuffer(m);
+                foreach (var m in sel)
+                {
+                    var service = Svc(m);
+                    service.SetReplayFolder(RecFolder);
+                    if (!service.BufferMatches(BuildOptions(m))) StartMonitorBuffer(m, preserve: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                SettingsStore.LogError(ex);
+                SetRecorderMessage("Не удалось запустить повторы. " + ex.Message);
             }
             finally { startingReplay = false; if (!recordClosed) UpdateRecStatus(); }
         }
 
         private void StartMonitorBuffer(MonitorItem monitor, bool preserve = false)
         {
-            nextReplayAttempt[monitor.Device] = Environment.TickCount64 + CaptureRetryMs;
-            try { Svc(monitor).StartBuffer(BuildOptions(monitor), preserve); }
+            replayDisplays[monitor.Device] = monitor;
+            int attempts = retryCount.GetValueOrDefault(monitor.Device);
+            retryCount[monitor.Device] = attempts + 1;
+            nextReplayAttempt[monitor.Device] = Environment.TickCount64 + Math.Min(CaptureRetryMs, 1000L << Math.Min(attempts, 4));
+            try
+            {
+                // Some fullscreen transitions repeatedly invalidate Desktop Duplication.
+                // Alternate backends after two failed starts, always binding the same HMONITOR.
+                bool alternate = attempts >= 2 && attempts % 2 == 0;
+                Svc(monitor).StartBuffer(BuildOptions(monitor) with { GraphicsCapture = alternate }, preserve);
+            }
             catch (Exception ex)
             {
                 SettingsStore.LogError(ex);
@@ -661,9 +727,19 @@ namespace GraphiteCompanion
         {
             foreach (var m in monitors)
             {
-                if (!svcs.TryGetValue(m.Device, out var s) || !s.Recording) continue;
-                if (!recSeconds.TryGetValue(m.Device, out var counts)) recSeconds[m.Device] = counts = new();
+                if (!svcs.TryGetValue(m.Device, out var s) || !(s.Recording || s.BufferReceivingFrames)) continue;
                 string name = GameOn(m);
+                if (s.BufferReceivingFrames)
+                {
+                    s.ObserveTitle(name == Desktop ? null : name);
+                    IntPtr window = GetForegroundWindow();
+                    if (name != Desktop && MonitorFromWindow(window, 2) == m.Handle && IsAppWindow(window) &&
+                        GetWindowRect(window, out var bounds) && bounds.L <= m.Bounds.Left && bounds.T <= m.Bounds.Top &&
+                        bounds.R >= m.Bounds.Right && bounds.B >= m.Bounds.Bottom)
+                    { recentFullScreen = m.Device; recentFullScreenAt = Environment.TickCount64; }
+                }
+                if (!s.Recording) continue;
+                if (!recSeconds.TryGetValue(m.Device, out var counts)) recSeconds[m.Device] = counts = new();
                 if (name != Desktop) counts[name] = counts.GetValueOrDefault(name) + 1;
             }
         }
@@ -731,28 +807,51 @@ namespace GraphiteCompanion
 
         private async Task SaveReplayFor(string? targetDevice)
         {
-            if (recBusy || recordClosed) return;
+            if (savingReplay || recBusy || recordClosed) return;
             var buffered = ReplayableMonitors.Where(m => targetDevice == null || m.Device == targetDevice).ToList();
             if (buffered.Count == 0)
             {
                 if (settings.ReplayEnabled)
-                    NotifyChange("Повтор ещё не готов", "", "Подождите, пока появятся кадры захвата");
+                    NotifyChange("Повтор ещё не готов", "", MissingDisplay ? "Выберите доступный монитор в разделе записи." : "Подождите, пока появятся кадры захвата");
                 else NotifyChange("Повторы выключены", "", "Включите повторы в карточке монитора");
                 return;
             }
-            recBusy = true;
+            savingReplay = true;
+            var clips = new Dictionary<string, ReplayService.ReplaySnapshot>();
+            var errors = new List<string>();
             UpdateRecStatus();
+            void Failed(MonitorItem monitor, Exception ex)
+            {
+                SettingsStore.LogError(ex);
+                errors.Add($"{monitor.Label} — {ex.Message}");
+            }
             try
             {
+                foreach (var m in buffered)
+                {
+                    try { clips.Add(m.Device, svcs[m.Device].Snapshot(monitors.Contains(m) ? GameOn(m) : Desktop)); }
+                    catch (Exception ex) { Failed(m, ex); }
+                }
+                buffered.RemoveAll(m => !clips.ContainsKey(m.Device));
+                if (buffered.Count == 0) { NotifyChange("Не удалось сохранить повтор", "", string.Join("\n", errors)); return; }
                 var chosen = buffered.Count > 1
-                    ? await ChooseMonitors("Какой повтор сохранить?", $"Последние {DurationText(settings.ReplaySeconds)} с выбранного монитора.", buffered)
+                    ? await ChooseMonitors("Какой повтор сохранить?", "Время зафиксировано на момент нажатия.", buffered, clips)
                     : buffered;
-                if (chosen == null || recordClosed) return;
-                UpdateRecStatus();
-                var jobs = chosen.Select(m => svcs[m.Device].SaveReplayAsync(GameOn(m))).ToList();
-                var files = await TrackRecordingSave(Task.WhenAll(jobs));
-                NotifyChange(files.Length > 1 ? $"Повторы сохранены ({files.Length})" : "Повтор сохранён", "",
-                             string.Join(", ", files.Select(Path.GetFileName)));
+                if (chosen == null || chosen.Count == 0 || recordClosed) return;
+                foreach (var m in buffered.Except(chosen)) clips[m.Device].Dispose();
+                async Task<MonitorItem?> SaveOne(MonitorItem m)
+                {
+                    try { await clips[m.Device].SaveAsync(); return m; }
+                    catch (Exception ex) { Failed(m, ex); return null; }
+                }
+                var results = await TrackRecordingSave(Task.WhenAll(chosen.Select(SaveOne)));
+                var saved = results.OfType<MonitorItem>().ToList();
+                string summary = string.Join(", ", saved.Select(m => $"{clips[m.Device].Title} · {DurationLabel(clips[m.Device].Seconds)}"));
+                if (saved.Any(m => clips[m.Device].Interrupted)) summary += " · были перерывы";
+                if (errors.Count != 0) summary = (summary + "\n" + string.Join("\n", errors)).Trim();
+                NotifyChange(saved.Count == 0 ? "Не удалось сохранить повтор" :
+                    errors.Count > 0 ? $"Сохранено {saved.Count} из {saved.Count + errors.Count}" :
+                    saved.Count > 1 ? $"Повторы сохранены ({saved.Count})" : "Повтор сохранён", "", summary);
             }
             catch (Exception ex)
             {
@@ -761,8 +860,12 @@ namespace GraphiteCompanion
             }
             finally
             {
-                recBusy = false;
-
+                savingReplay = false;
+                foreach (var clip in clips.Values)
+                {
+                    clip.Dispose();
+                    if (!clip.Cleanup.IsCompleted) recordingSaves.Add(clip.Cleanup);
+                }
                 UpdateRecStatus();
             }
         }
@@ -854,8 +957,16 @@ namespace GraphiteCompanion
 
         private void OpenRecFolder_Click(object sender, RoutedEventArgs e)
         {
-            Directory.CreateDirectory(RecFolder);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{RecFolder}\"") { UseShellExecute = true });
+            try
+            {
+                var directory = Directory.CreateDirectory(RecFolder);
+                Process.Start(new ProcessStartInfo(directory.FullName) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                SettingsStore.LogError(ex);
+                NotifyChange("Не удалось открыть папку", "", "Укажите доступную папку сохранения.");
+            }
         }
 
         private void ChooseRecFolder_Click(object sender, RoutedEventArgs e)
@@ -868,23 +979,40 @@ namespace GraphiteCompanion
             RecSettingsChanged();
         }
 
+        internal string ReplaySummary()
+        {
+            var screens=ReplayableMonitors.ToList();
+            if (screens.Count==0)
+                return !settings.ReplayEnabled?"Повторы выключены":MissingDisplay?"Экран недоступен":"Ожидание кадров";
+            if (screens.Count>1) return $"Выбор экрана · {screens.Count}";
+            var display=screens[0];
+            int seconds=svcs[display.Device].BufferedSeconds;
+            return $"{seconds/60:00}:{seconds%60:00}  ·  {display.Details.Split(" · ")[0]}";
+        }
+
         public bool RecordingActive => AnyRecording;
         public bool ReplayActive => ReplayableMonitors.Any();
 
         private void UpdateRecStatus()
         {
             if (RecStatus == null) return;
+            RefreshStudioBuffer();
             foreach (var (device, card) in recordingCards)
             {
                 svcs.TryGetValue(device, out var service);
                 bool recording = manualCaptures.ContainsKey(device);
                 card.Update(settings.ReplayEnabled && settings.RecordMonitors?.Contains(device) == true,
-                    service?.BufferReceivingFrames == true, service?.BufferedSeconds ?? 0, service?.CanSaveReplay == true,
+                    service?.BufferReceivingFrames == true, service?.BufferedSeconds ?? 0, !savingReplay && service?.CanSaveReplay == true,
                     recording, recording && service?.Recording != true, recBusy || startingReplay, shotBusy,
-                    DateTime.Now - manualStartTimes.GetValueOrDefault(device, DateTime.Now));
+                    DateTime.Now - manualStartTimes.GetValueOrDefault(device, DateTime.Now), settings.ReplaySeconds, service?.AudioWarning);
             }
-            RecInfo.Text = "При первом запуске записи скачается FFmpeg (~110 МБ).";
-            RecInfo.Visibility = FfmpegInstaller.Installed ? Visibility.Collapsed : Visibility.Visible;
+            RecInfo.Text = MissingDisplay ? "Выбранный экран недоступен. Включите повторы на нужном мониторе ниже." :
+                "При первом запуске записи скачается FFmpeg (~110 МБ).";
+            RecInfo.Visibility = MissingDisplay || !FfmpegInstaller.Installed ? Visibility.Visible : Visibility.Collapsed;
+            if (RecStatus.Text.StartsWith("Не удалось запустить повтор") && SelectedMonitors.All(m => svcs.GetValueOrDefault(m.Device)?.BufferReceivingFrames == true))
+                SetRecorderMessage("");
+            UpdateHomeReplay();
+            if (overlay?.IsVisible == true) overlay.UpdateReplay(ReplayActive && !savingReplay && !recBusy,ReplaySummary());
         }
 
         private void SetRecorderMessage(string text)

@@ -19,6 +19,8 @@ namespace GraphiteCompanion.Controls
         private readonly DispatcherTimer debounce;
         private List<AutoEqEntry> all = new();
 
+        private bool loadingProfile, closed;
+
         public int[]? ResultBands { get; private set; }
         public string ResultName { get; private set; } = "";
 
@@ -55,7 +57,7 @@ namespace GraphiteCompanion.Controls
             results = new ListBox { Margin = new Thickness(0, 10, 0, 0), DisplayMemberPath = "Display", BorderThickness = new Thickness(0) };
             results.SetResourceReference(BackgroundProperty, "CardBrush");
             results.SetResourceReference(ForegroundProperty, "TextBrush");
-            results.SelectionChanged += (_, _) => apply!.IsEnabled = results.SelectedItem != null;
+            results.SelectionChanged += (_, _) => apply!.IsEnabled = !loadingProfile && results.SelectedItem != null;
             results.MouseDoubleClick += async (_, _) => await Apply();
             Grid.SetRow(results, 3);
             root.Children.Add(results);
@@ -78,12 +80,14 @@ namespace GraphiteCompanion.Controls
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             debounce.Tick += (_, _) => { debounce.Stop(); RunSearch(); };
             search.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
+            Closed += (_, _) => { closed = true; debounce.Stop(); };
             Loaded += async (_, _) =>
             {
                 search.Focus();
                 try
                 {
                     all = await AutoEqService.LoadIndexAsync();
+                    if (closed) return;
                     status.Text = $"В базе {all.Count} профилей. Начните вводить название, например «HyperX Cloud» или «AirPods».";
                     RunSearch();
                 }
@@ -104,19 +108,26 @@ namespace GraphiteCompanion.Controls
 
         private async System.Threading.Tasks.Task Apply()
         {
-            if (results.SelectedItem is not AutoEqEntry entry) return;
+            if (closed || loadingProfile || results.SelectedItem is not AutoEqEntry entry) return;
+            loadingProfile = true;
+            debounce.Stop();
+            results.IsEnabled = search.IsEnabled = false;
             apply.IsEnabled = false;
             status.Text = "Загружаю профиль…";
             try
             {
-                ResultBands = await AutoEqService.LoadBandsAsync(entry);
+                var bands = await AutoEqService.LoadBandsAsync(entry);
+                if (closed) return;
+                ResultBands = bands;
                 ResultName = "AutoEq: " + entry.Name;
                 DialogResult = true;
             }
             catch (Exception ex)
             {
                 status.Text = "Не удалось загрузить профиль: " + ex.Message;
-                apply.IsEnabled = true;
+                if (closed) return;
+                loadingProfile = false;
+                results.IsEnabled = search.IsEnabled = apply.IsEnabled = true;
             }
         }
     }

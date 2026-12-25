@@ -51,7 +51,7 @@ public partial class MainWindow
         string hint;
         bool missing = settings.RecordMicrophone && (selectedId != null ? selected == null : currentDefault == null);
         if (!settings.RecordMicrophone) hint = "Выберите микрофон, затем включите запись голоса выше.";
-        else if (missing) hint = "Микрофон недоступен. Подключите его или выберите другой: запись с голосом не запустится.";
+        else if (missing) hint = "Микрофон недоступен. Повторы продолжатся без голоса до подключения. Для записи с голосом выберите доступный вход.";
         else hint = selectedId == null ? "Windows сейчас: " + currentDefault!.Name + ". Выбор Windows применяется при запуске буфера или записи." : "Этот микрофон используется в откатах и новых записях.";
         if (AnyRecording) hint += " Текущая запись сохраняет прежний источник.";
         RecMicrophoneHint.Text = hint;

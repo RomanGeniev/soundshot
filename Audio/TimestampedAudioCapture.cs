@@ -29,7 +29,7 @@ namespace GraphiteCompanion.Audio
                 packet = makeSink(Format);
                 client.Initialize(AudioClientShareMode.Shared,
                     loopback ? AudioClientStreamFlags.Loopback : AudioClientStreamFlags.None,
-                    200_000, 0, Format, Guid.Empty);
+                    1_200_000, 0, Format, Guid.Empty);
                 // Start synchronously: an unavailable source must fail before reporting a recording.
                 client.Start();
                 thread = new Thread(Run) { IsBackground = true, Name = "RecordingAudio.Capture", Priority = ThreadPriority.AboveNormal };

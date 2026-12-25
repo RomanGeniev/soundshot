@@ -28,17 +28,19 @@ public sealed class RtssOutput : IDisposable
             if(view.Capacity<36||view.ReadUInt32(0)!=0x52545353||view.ReadUInt32(4)<0x20000||view.ReadUInt32(4)>=0x30000)return false;
             long size=view.ReadUInt32(8),offset=view.ReadUInt32(12),count=view.ReadUInt32(16);if(size<284||size>1048576||offset<36||count>4096||offset+size*count>view.Capacity)return false;
             for(int i=0;i<count;i++){long entry=offset+i*size;if(view.ReadUInt32(entry)!=processId)continue;uint end=view.ReadUInt32(entry+272),begin=view.ReadUInt32(entry+268),frames=view.ReadUInt32(entry+276),time=view.ReadUInt32(entry+280);uint duration=unchecked(end-begin);
-                // Skip torn or stale measurements, but keep RTSS as the source while it owns this game.
-                if(end!=view.ReadUInt32(entry+272)||begin==0||duration==0||unchecked((uint)Environment.TickCount-end)>3000)return true;
+                // Missing or stale RTSS samples allow PresentMon to take over.
+                if(end!=view.ReadUInt32(entry+272)||begin==0||duration==0||frames==0||unchecked((uint)Environment.TickCount-end)>3000)return false;
                 fps=1000d*frames/duration;milliseconds=time>0?time/1000d:null;return true;}
         }
         catch{}return false;
     }
-    public string Publish(MonitorProfile profile,MetricSnapshot? snapshot)
+    public string Publish(MonitorProfile profile, MetricSnapshot? snapshot) => Publish(profile, snapshot, out _);
+
+    internal string Publish(MonitorProfile profile,MetricSnapshot? snapshot, out bool accepted)
     {
         lock(gate){releaseRetry?.Dispose();releaseRetry=null;
         string text=Format(profile,snapshot);
-        var result=Write(text,false);if(result==null){published=true;return "Метрики переданы RTSS. Видимость в игре зависит от её профиля RTSS.";}return result;
+        var result=Write(text,false);accepted=result==null;if(accepted){published=true;return "Метрики переданы RTSS. Видимость в игре зависит от её профиля RTSS.";}return result!;
         }
     }
     public static string Format(MonitorProfile profile,MetricSnapshot? snapshot)
@@ -48,7 +50,7 @@ public sealed class RtssOutput : IDisposable
         string Plain(string s)=>new string(s.Where(c=>!char.IsControl(c)).ToArray()).Replace('<','‹').Replace('>','›');
         // Emit complete rows only. The SDK's extended text field is 4096 bytes, including terminator.
         var encoding=Ansi();foreach(var tile in p.Tiles){MetricValue? v=null;values?.TryGetValue(tile.MetricId,out v);string color=(tile.Color.Length>0?tile.Color:p.Foreground)[1..];
-            string line=(text.Length>0?(p.Direction=="Inline"?"   ":"\n"):"")+"<C="+color+">"+Plain(tile.Label.Length>0?tile.Label:v?.Name??tile.MetricId)+": "+Plain(MetricText.Format(stale?null:v?.Value,v?.Unit??"",p.ShowUnits))+"<C>";
+            string line=(text.Length>0?(p.Direction=="Inline"?"   ":"\n"):"")+"<C="+color+">"+Plain(tile.Label.Length>0?tile.Label:v?.Name??tile.MetricId)+": "+Plain(MetricText.DisplayValue(tile.MetricId,v,snapshot?.Status,stale,p.ShowUnits))+"<C>";
             if(encoding.GetByteCount(text.ToString())+encoding.GetByteCount(line)>4000){text.Append(p.Direction=="Inline"?"   ...":"\n...");break;}text.Append(line);}
         return text.Length==0?"SoundShot: показатели не выбраны":text.ToString();
     }

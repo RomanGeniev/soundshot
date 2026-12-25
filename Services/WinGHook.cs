@@ -35,6 +35,39 @@ namespace GraphiteCompanion.Services
 
         private readonly HookProc proc;   // kept alive: the hook holds only a native pointer
         private IntPtr hook;
+        private bool hdrHeld;
+        public Func<bool>? HdrPressed { get; set; }
+
+        private bool HandleHdr(bool down)
+        {
+            if (hdrHeld)
+            {
+                if (!down) hdrHeld = false;
+                return true;
+            }
+            if (!down || !WinDown() || !KeyDown(0x12) || KeyDown(0x10) || KeyDown(0x11)) return false;
+            if (HdrPressed?.Invoke() != true) return false;
+            hdrHeld = true;
+            SuppressStartMenu();
+            return true;
+        }
+
+        private static bool KeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
+        public Func<uint, uint, bool>? StopHeldShortcut { get; set; }
+        private readonly bool[] physical = new bool[256];
+        internal static bool FirstPress(bool[] pressed, uint key, bool down, out uint modifiers)
+        {
+            modifiers = (pressed[0xa4] || pressed[0xa5] || pressed[0x12] ? 1u : 0u)
+                | (pressed[0xa2] || pressed[0xa3] || pressed[0x11] ? 2u : 0u)
+                | (pressed[0xa0] || pressed[0xa1] || pressed[0x10] ? 4u : 0u)
+                | (pressed[0x5b] || pressed[0x5c] ? 8u : 0u);
+            if (key >= pressed.Length) return false;
+            bool first = down && !pressed[key];
+            pressed[key] = down;
+            return first;
+        }
+        private uint swallowed;
         private bool gHeld;
         private bool escapeHeld;
 
@@ -57,6 +90,19 @@ namespace GraphiteCompanion.Services
                 var k = Marshal.PtrToStructure<KbdLlHook>(lParam);
                 bool ours = (k.flags & LlkhfInjected) != 0 && k.extra == Marker;
                 bool down = wParam == (IntPtr)WmKeyDown || wParam == (IntPtr)WmSysKeyDown;
+                // A synthetic Shift or Ctrl changes RegisterHotKey's modifier mask.
+                // Keep the user's physical stop key available until its matching key-up.
+                if ((k.flags & LlkhfInjected) == 0)
+                {
+                    bool first = FirstPress(physical, k.vkCode, down, out uint mods);
+                    if (swallowed == k.vkCode && swallowed != 0 ||
+                        first && StopHeldShortcut?.Invoke(k.vkCode, mods) == true)
+                    {
+                        swallowed = down ? k.vkCode : 0;
+                        return (IntPtr)1;
+                    }
+                }
+                if (!ours && k.vkCode == 0x42 && HandleHdr(down)) return (IntPtr)1;
                 if (!ours && k.vkCode == VkEscape)
                 {
                     if (down && (escapeHeld || EscapePressed?.Invoke() == true))

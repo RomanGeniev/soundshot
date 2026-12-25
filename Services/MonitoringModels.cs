@@ -86,6 +86,17 @@ public sealed class MonitoringSettings
         if(!s.Profiles.Any(p=>p.Id==s.ActiveProfile))s.ActiveProfile=s.Profiles[0].Id;
         return s;
     }
+    // The modeless editor owns the profile list. Panel controls and global shortcuts
+    // can independently change collection and output settings while the draft is open.
+    internal MonitoringSettings WithEditedProfiles(MonitoringSettings edited, string activeAtOpen)
+    {
+        var merged = Copy();
+        merged.Profiles = edited.Profiles.Select(profile => profile.Copy()).ToList();
+        if (edited.ActiveProfile != activeAtOpen || !merged.Profiles.Any(p => p.Id == ActiveProfile))
+            merged.ActiveProfile = edited.ActiveProfile;
+        return merged;
+    }
+
     [JsonIgnore] public MonitorProfile Current=>Profiles.FirstOrDefault(p=>p.Id==ActiveProfile)??Profiles[0];
 }
 public sealed class MetricHistory
@@ -97,6 +108,12 @@ public sealed class MetricHistory
         var present=snapshot.Values.Select(v=>v.Id).ToHashSet();
         foreach(var v in snapshot.Values.Take(4096).DistinctBy(v=>v.Id)){if(!samples.TryGetValue(v.Id,out var q)){if(samples.Count>=4096){string oldest=lastSeen.MinBy(p=>p.Value).Key;samples.Remove(oldest);lastSeen.Remove(oldest);}samples[v.Id]=q=new();}q.Enqueue((snapshot.Timestamp,v.Value));lastSeen[v.Id]=snapshot.Timestamp;}
         foreach(var id in samples.Keys.ToArray()){var q=samples[id];if(!present.Contains(id))q.Enqueue((snapshot.Timestamp,null));while(q.Count>240||q.Count>0&&snapshot.Timestamp-q.Peek().Time>TimeSpan.FromMinutes(2))q.Dequeue();if(snapshot.Timestamp-lastSeen[id]>TimeSpan.FromMinutes(2)){samples.Remove(id);lastSeen.Remove(id);}}
+    }
+    public double?[] Recent(string id,int seconds)
+    {
+        if(!samples.TryGetValue(id,out var q)||q.Count==0)return Array.Empty<double?>();
+        DateTime from=q.Last().Time.AddSeconds(-seconds);
+        return q.Where(s=>s.Time>=from).Select(s=>s.Value).ToArray();
     }
     public double?[] Get(string id)=>samples.TryGetValue(id,out var q)?q.Select(s=>s.Value).ToArray():Array.Empty<double?>();
     public void Clear(){samples.Clear();lastSeen.Clear();}
@@ -112,6 +129,25 @@ public static class MetricText
         if(name is "GPU Core" or "CPU Package" or "CPU Total")return device+" "+(kind.Length>0?kind:name);
         return (name.StartsWith(device,StringComparison.OrdinalIgnoreCase)?"":device+" · ")+name+(kind.Length>0&&!name.Contains(kind,StringComparison.OrdinalIgnoreCase)?" · "+kind:"");
     }
+    internal static string DisplayValue(string metricId, MetricValue? metric, string? status, bool stale, bool showUnits)
+    {
+        if (!stale && metric?.Value is { } fps && metricId == "frames/fps" && metric.Group == "Рабочий стол (DWM)")
+            return Format(fps, metric.Unit, showUnits) + " · рабочий стол";
+        const string appPrefix = "Приложение · ";
+        if (!stale && metricId == "frames/fps" && metric?.Value is { } appRate && metric.Group.StartsWith(appPrefix, StringComparison.Ordinal))
+            return Format(appRate,metric.Unit,showUnits) + " · " + metric.Group[appPrefix.Length..];
+        if (!stale && metricId == "frames/fps" && metric?.Value == null && status != null)
+        {
+            if (status.Contains(FrameMetrics.AccessMessage, StringComparison.Ordinal)) return "Нет прав";
+            if (status.Contains(FrameMetrics.WaitingMessage, StringComparison.Ordinal)) return "Ждём кадры";
+            if (status.Contains(FrameMetrics.ClosedMessage, StringComparison.Ordinal)) return "Процесс закрыт";
+            if (status.Contains(FrameMetrics.DisabledMessage, StringComparison.Ordinal)) return "Выкл.";
+            if (metric?.Group == "Рабочий стол (DWM)") return "Ждём кадры стола";
+            if (status.Contains("FPS: ",StringComparison.Ordinal)) return "Нет кадров";
+        }
+        return Format(stale ? null : metric?.Value, metric?.Unit ?? "", showUnits);
+    }
+
     public static string Format(double? value,string unit,bool showUnit=true)
     {
         if(value is not { } v||!double.IsFinite(v))return "—";

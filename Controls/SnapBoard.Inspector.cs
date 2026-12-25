@@ -14,7 +14,8 @@ public sealed partial class SnapBoard
     private Window? inspectorWindow;
     private bool closingInspector,inspectorAppearance,embeddedInspector;
     private string inspectorDetail="";
-    private bool UsesInspector=>true;
+    internal bool InlineEditor {get; set;}
+    private bool UsesInspector=>!InlineEditor||embeddedInspector;
     private readonly Stack<CanvasLayout> undo=new();
     private CanvasLayout? operationBefore;
     internal bool IsInspector(Window window)=>ReferenceEquals(window,inspectorWindow);
@@ -32,7 +33,7 @@ public sealed partial class SnapBoard
     private void EndOperation()
     {
         if(operationBefore!=null&&JsonSerializer.Serialize(operationBefore)!=JsonSerializer.Serialize(state))undo.Push(operationBefore);
-        operationBefore=null;if(Editing)RenderInspector();
+        operationBefore=null;if(Editing&&UsesInspector)RenderInspector();
     }
     private void Undo(){if(!Editing||undo.Count==0||DragPreview.Active)return;operationBefore=null;Apply(undo.Pop());}
     private void MoveBlockByKeyboard(string id,int delta)

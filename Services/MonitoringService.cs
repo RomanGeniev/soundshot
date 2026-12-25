@@ -13,17 +13,59 @@ public sealed class MonitoringService : IAsyncDisposable
     public event Action<MetricSnapshot>? Updated;
     public bool Running=>cancellation is {IsCancellationRequested:false}&&loop is {IsCompleted:false};
     public void Configure(MetricRequest value)=>request=value with {IntervalMs=Math.Clamp(value.IntervalMs,250,5000)};
-    public async Task SetActiveAsync(bool active)
+    private bool desired, disposed;
+    private Task? draining;
+    public Task SetActiveAsync(bool active) => ChangeState(active, false);
+
+    private async Task ChangeState(bool active, bool dispose)
     {
-        await lifecycle.WaitAsync();
+        await lifecycle.WaitAsync().ConfigureAwait(false);
         try
         {
-            if(loop is {IsCompleted:true}){cancellation?.Dispose();cancellation=null;loop=null;}
-            if(active&&cancellation==null){cancellation=new();var token=cancellation.Token;loop=Task.Run(()=>Run(token));}
-            else if(!active&&cancellation!=null){cancellation.Cancel();if(loop!=null)await Task.WhenAny(loop,Task.Delay(2500));if(loop==null||loop.IsCompleted){cancellation.Dispose();cancellation=null;loop=null;}}
-            else if(active&&cancellation is {IsCancellationRequested:true})Updated?.Invoke(new(DateTime.UtcNow,new(),"Ожидаем завершения предыдущего опроса датчиков. Повторный сбор пока не запускается."));
+            disposed |= dispose;
+            desired = active && !disposed;
+            if (!desired && cancellation != null)
+            {
+                cancellation.Cancel();
+                if (loop != null) await Task.WhenAny(loop, Task.Delay(2500)).ConfigureAwait(false);
+            }
+            Reconcile();
         }
-        finally{lifecycle.Release();}
+        finally { lifecycle.Release(); }
+    }
+
+    private void Reconcile()
+    {
+        if (loop is { IsCompleted: true })
+        {
+            cancellation?.Dispose();
+            cancellation = null;
+            loop = null;
+        }
+        if (!desired) return;
+        if (cancellation == null)
+        {
+            cancellation = new();
+            var token = cancellation.Token;
+            loop = Task.Run(() => Run(token));
+        }
+        else if (cancellation.IsCancellationRequested && loop != null && draining != loop)
+        {
+            draining = loop;
+            _ = ResumeAfterStop(loop);
+        }
+    }
+
+    private async Task ResumeAfterStop(Task previous)
+    {
+        try { await previous.ConfigureAwait(false); } catch { /* Run reports sensor failures. */ }
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (draining == previous) draining = null;
+            if (loop == previous) Reconcile();
+        }
+        finally { lifecycle.Release(); }
     }
     private async Task Run(CancellationToken token)
     {
@@ -39,5 +81,5 @@ public sealed class MonitoringService : IAsyncDisposable
         catch(OperationCanceledException){}
         catch(Exception ex){if(!token.IsCancellationRequested)Updated?.Invoke(new(DateTime.UtcNow,new(),"Мониторинг недоступен: "+ex.Message));}
     }
-    public async ValueTask DisposeAsync()=>await SetActiveAsync(false);
+    public async ValueTask DisposeAsync()=>await ChangeState(false, true);
 }

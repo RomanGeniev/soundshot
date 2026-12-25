@@ -9,6 +9,16 @@ namespace GraphiteCompanion
 
     public partial class MainWindow
     {
+        private Controls.VoiceQuickCard? quickVoice;
+        private void InitQuickVoice()
+        {
+            quickVoice=new Controls.VoiceQuickCard(SetOverlayVoice);
+            QuickVoiceHost.Content=quickVoice;
+            ((System.Windows.Controls.Panel)quickVoice.Children[1]).Width=double.NaN;
+            ((System.Windows.Controls.Panel)quickVoice.Children[1]).HorizontalAlignment=System.Windows.HorizontalAlignment.Stretch;
+            quickVoice.Update(GetOverlayVoice());
+        }
+
         public OverlayVoiceState GetOverlayVoice()
         {
             var store = micSession?.Effects;

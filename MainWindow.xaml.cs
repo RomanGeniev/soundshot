@@ -110,9 +110,12 @@ namespace GraphiteCompanion
             InitAutoClicker();
             InitMonitoring();
             RefreshPushToTalk();
+            InitQuickVoice();
             InitViewLayout();
             HelpTips.Prepare(this);
             initialized = true;
+            InitOverview();
+            Loaded += (_,_)=>{ if(settings.StudioIntro<1)ShowStudio(true,firstRun); };
 
             Closing += OnClosing;
             Activated += (_, _) => ReloadEffects();
@@ -135,9 +138,20 @@ namespace GraphiteCompanion
             zeroLine.StrokeThickness = 1;
             zeroLine.StrokeDashArray = new DoubleCollection { 4, 4 };
             curveFill.SetResourceReference(Shape.FillProperty, "CurveFillBrush");
-            curveStroke.SetResourceReference(Shape.StrokeProperty, "AccentGradient");
+            curveStroke.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
             curveStroke.StrokeThickness = 2.5;
             curveStroke.StrokeLineJoin = PenLineJoin.Round;
+            for(int i=0;i<5;i++){
+                if(i==2)continue;
+                int n=i;
+                var guide=new Line{StrokeThickness=1,Opacity=.48,IsHitTestVisible=false};
+                guide.SetResourceReference(Shape.StrokeProperty,"ZeroLineBrush");
+                curveCanvas.Children.Add(guide);
+                curveCanvas.SizeChanged+=(_,_)=>{
+                    guide.X2=curveCanvas.ActualWidth;
+                    guide.Y1=guide.Y2=7+Math.Max(0,curveCanvas.ActualHeight-14)*n/4;
+                };
+            }
             curveCanvas.Children.Add(zeroLine);
             curveCanvas.Children.Add(curveFill);
             curveCanvas.Children.Add(curveStroke);
@@ -245,8 +259,8 @@ namespace GraphiteCompanion
             curveStroke.Data = new PathGeometry(new[] { figure });
 
             var fill = figure.Clone();
-            fill.Segments.Add(new LineSegment(new Point(pts[^1].X, zeroY), false));
-            fill.Segments.Add(new LineSegment(new Point(pts[0].X, zeroY), false));
+            fill.Segments.Add(new LineSegment(new Point(pts[^1].X, curveCanvas.ActualHeight), false));
+            fill.Segments.Add(new LineSegment(new Point(pts[0].X, curveCanvas.ActualHeight), false));
             fill.IsClosed = true;
             curveFill.Data = new PathGeometry(new[] { fill });
         }
@@ -311,6 +325,7 @@ namespace GraphiteCompanion
                 CaptureEffectsFromDevice(outStore);
                 foreach (var c in outputCards) c.Load(CurrentEffect);
             }
+            quickVoice?.Update(GetOverlayVoice());
             var micStore = micSession?.Effects;
             foreach (var c in micCards)
             {
@@ -498,6 +513,10 @@ namespace GraphiteCompanion
         {
             string tab = (string)((FrameworkElement)sender).Tag;
             layoutPage = tab; UpdateLayoutButton();
+            StudioSurface.MaxHeight=1020;
+            HomePage.Visibility = Visibility.Collapsed;
+            Workspace.Visibility = OverviewBack.Visibility = NavigationHint.Visibility = Visibility.Visible;
+            HomeBack.SetResourceReference(ForegroundProperty,"SubTextBrush");
             PageEq.Visibility = tab == "Eq" ? Visibility.Visible : Visibility.Collapsed;
             PageEffects.Visibility = tab == "Effects" ? Visibility.Visible : Visibility.Collapsed;
             PageMic.Visibility = tab == "Mic" ? Visibility.Visible : Visibility.Collapsed;
@@ -515,13 +534,13 @@ namespace GraphiteCompanion
             (PageTitle.Text, PageDescription.Text) = tab switch
             {
                 "Gallery" => ("Галерея", "Последние записи, повторы и скриншоты."),
-                "AutoClicker" => ("Автокликер", "Настройте клики. Запускайте и останавливайте одной клавишей."),
+                "AutoClicker" => ("Автокликер", "Клики мышью и удержание клавиш. Esc останавливает действие."),
                 "Monitoring" => ("Мониторинг", "Показатели компьютера и настраиваемая панель поверх экрана."),
                 "Mic" => ("Микрофон", "Выберите микрофон, проверьте уровень и послушайте результат."),
                 "Record" => ("Запись экрана", "Видео, мгновенные повторы и скриншоты."),
                 "Effects" => ("Эффекты", "Включайте нужные эффекты и сравнивайте результат на слух."),
                 "Settings" => ("Настройки", "Оформление, запуск приложения и уведомления."),
-                _ => ("Звук", "Выберите настроение. Подстройте детали под себя."),
+                _ => ("Звук", "Устройство вывода, эквалайзер и пресеты"),
             };
             PageTitle.Text = NavigationName(tab, PageTitle.Text);
             if (tab == "Mic")
@@ -782,6 +801,7 @@ namespace GraphiteCompanion
             if (pollTick % 60 == 0 || batteryLevel == null && pollTick % 15 == 0) UpdateBattery();
             PollMic();
             if (initialized) FunTick();
+            if (IsVisible && WindowState != WindowState.Minimized) RefreshOverview();
             if (session == null || !session.HasVolume) return;
             try
             {
@@ -952,6 +972,19 @@ namespace GraphiteCompanion
         {
             // Win+G: taken from the Xbox Game Bar with a keyboard hook; the configurable combination always works as well
             winG = new WinGHook();
+            winG.StopHeldShortcut = (key, mods) =>
+            {
+                if (autoClicker == null || !AutoClickerOptions.HoldEnabled || AutoClickerOptions.HoldToRun) return false;
+                if (HotkeyDefs.FirstOrDefault(d => d.Id == "autoclicker")?.Current is not { } shortcut || shortcut.key != key || shortcut.mods != mods || !AutoClickerState.Holding) return false;
+                autoClicker?.Stop();
+                return true;
+            };
+            winG.HdrPressed = () =>
+            {
+                if (hotkeys.HdrShortcut is not { } action) return false;
+                Dispatcher.BeginInvoke(action);
+                return true;
+            };
             winG.Pressed += () => Dispatcher.BeginInvoke(new Action(ToggleOverlay));
             winG.EscapePressed = () =>
             {
@@ -967,6 +1000,7 @@ namespace GraphiteCompanion
                 return true;
             };
             ApplyHotkeys();
+            InitializeHdr();
         }
 
         private string hotkeyLine = "";
@@ -1024,6 +1058,7 @@ namespace GraphiteCompanion
             DetachPushToTalk();
             reallyExit = true;
             Hide();
+            StopHdr();
             tray.Dispose();
             hotkeys.Dispose();
             winG?.Dispose();
@@ -1040,6 +1075,7 @@ namespace GraphiteCompanion
                 catch (Exception ex) { SettingsStore.LogError(ex); }
             }
             var recorderShutdown = DisposeRecordAsync();
+            if (autoClicker != null) await autoClicker.Completion;
             try
             {
                 ApplyToDevice();

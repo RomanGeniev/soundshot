@@ -44,6 +44,7 @@ namespace GraphiteCompanion.Controls
             codeBox = new TextBox
             {
                 Text = code ?? "", IsReadOnly = code != null, FontSize = 16, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 TextWrapping = TextWrapping.Wrap, Padding = new Thickness(8, 6, 8, 6),
             };
             root.Children.Add(codeBox);
@@ -62,10 +63,10 @@ namespace GraphiteCompanion.Controls
             root.Children.Add(status);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-            var cancel = new Button { Content = code != null ? "Закрыть" : "Отмена", Margin = new Thickness(0, 0, 8, 0) };
+            var cancel = new Button { IsCancel = true, Content = code != null ? "Закрыть" : "Отмена", Margin = new Thickness(0, 0, 8, 0) };
             cancel.SetResourceReference(StyleProperty, "GhostButton");
             cancel.Click += (_, _) => { DialogResult = false; };
-            var ok = new Button { Content = code != null ? "Скопировать" : "Добавить", MinWidth = 120 };
+            var ok = new Button { IsDefault = true, Content = code != null ? "Скопировать" : "Добавить", MinWidth = 120 };
             ok.SetResourceReference(StyleProperty, "AccentButton");
             ok.Click += (_, _) =>
             {

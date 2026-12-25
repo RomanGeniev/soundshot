@@ -88,11 +88,12 @@ namespace GraphiteCompanion.Audio
 
         private static IEnumerable<(AudioSessionControl s, string name)> Sessions(string deviceId)
         {
-            var device = new MMDeviceEnumerator().GetDevice(deviceId);
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDevice(deviceId);
             var sessions = device.AudioSessionManager.Sessions;
             for (int i = 0; i < sessions.Count; i++)
             {
-                var s = sessions[i];
+                using var s = sessions[i];
                 if (s.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateExpired) continue;
                 string name = s.IsSystemSoundsSession ? "#system" : ProcessName(s.GetProcessID);
                 if (name.Length == 0) continue;
@@ -123,8 +124,10 @@ namespace GraphiteCompanion.Audio
                 if (result[name].ExePath != null)
                     result[name].IconPath = IconPath(result[name].ExePath, name);
             }
+            using var current = Process.GetCurrentProcess();
+            string ownName = current.ProcessName;
             return result.Values
-                .Where(a => !a.Process.Equals(Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase))
+                .Where(a => !a.Process.Equals(ownName, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(a => a.IsSystemSounds).ThenBy(a => a.Title).ToList();
         }
 

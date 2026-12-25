@@ -261,6 +261,7 @@ namespace GraphiteCompanion
         private void SetChannelUi(string? channel)
         {
             if (channel != null && !tests.ChannelTestRunning) channel = null; // late callback after Stop
+            SpeakerMap.Active=channel;
             if (channel == null)
             {
                 ChannelTestText.Text = "Короткий звук по очереди из каждого канала";

@@ -42,6 +42,8 @@ namespace GraphiteCompanion
             };
             return new List<HotkeyDef>
             {
+                new() { Id = "hdr.toggle", Group = "Экран", Label = "Переключить HDR",
+                        Defaults = new[] { (HotkeyService.Win | A, 0x42u) }, Run = ToggleHdr },
                 Mode(ListeningMode.Games, 1), Mode(ListeningMode.Music, 2), Mode(ListeningMode.Movies, 3),
                 new() { Id = "pad", Group = "Режимы звука", Label = "Сменить амбушюры",
                         Defaults = new[] { (CA, 0x50u), (CSA, 0x50u) },
@@ -130,6 +132,14 @@ namespace GraphiteCompanion
             var taken = new HashSet<(uint, uint)>();
             bool Take((uint mods, uint key) c, HotkeyDef d)
             {
+                if (taken.Contains(c)) return false;
+                if (d.Id == "hdr.toggle" && c == (HotkeyService.Win | HotkeyService.Alt, 0x42u) && winG?.Active == true)
+                {
+                    if (settings.Hotkeys.Any(pair => pair.Key != d.Id && ParseHotkey(pair.Value, out var own) && own == c)) return false;
+                    taken.Add(c);
+                    if (register) hotkeys.HdrShortcut = d.Run;
+                    return true;
+                }
                 if (register && (d.Enabled?.Invoke() ?? true)) return hotkeys.Register(c.mods, c.key, d.Run, d.Released, d.RequireHeld);
                 if (taken.Contains(c) || !hotkeys.IsFree(c.mods, c.key)) return false;
                 taken.Add(c);
@@ -158,6 +168,7 @@ namespace GraphiteCompanion
         private void UpdateHotkeyTexts()
         {
             string L(string id) => HotkeyLabel(id);
+            HdrKey.Text = "Сочетание для переключения HDR: " + L("hdr.toggle");
             HkGames.Text = L("mode.Games");
             HkMusic.Text = L("mode.Music");
             HkMovies.Text = L("mode.Movies");
@@ -211,7 +222,8 @@ namespace GraphiteCompanion
             if (mods == 0 && !fKey) return "Добавьте Ctrl, Alt или Shift — иначе клавиша перестанет работать в обычном вводе.";
             var other = HotkeyDefs.FirstOrDefault(d => d != def && d.Current is { } c && c.mods == mods && c.key == key);
             if (other != null) return $"Это сочетание уже занято: «{other.Label}».";
-            if (!hotkeys.IsFree(mods, key)) return "Это сочетание занято Windows или другой программой. Выберите другое.";
+            bool hookHandlesHdr = def.Id == "hdr.toggle" && mods == (HotkeyService.Win | HotkeyService.Alt) && key == 0x42 && winG?.Active == true;
+            if (!hookHandlesHdr && !hotkeys.IsFree(mods, key)) return "Это сочетание занято Windows или другой программой. Выберите другое.";
             settings.Hotkeys[def.Id] = $"{mods}:{key}";
             ScheduleSave();
             Resolve(register: false);

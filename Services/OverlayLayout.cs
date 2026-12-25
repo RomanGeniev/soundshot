@@ -15,7 +15,26 @@ public sealed class OverlayLayout
 {
     public List<OverlayAttachment> Attachments { get; set; } = new();
     public string BackgroundImagePath { get; set; } = "";
+    public bool PlainBackground {get;set;}
     public double BackgroundImageOpacity { get; set; } = .35;
+    public int StudioVersion {get;set;}
+    internal void UpgradeStudio()
+    {
+        if(StudioVersion>=1)return;
+        StudioVersion=1;
+        if(Composition==null)return;
+        // Pre-studio geometry references obsolete controls. Rebuild only presentation.
+        var prior=Blocks;
+        Blocks=Defaults();
+        foreach(var b in Blocks){
+            if(b.Id=="note")b.Visible=Note.Length>0&&prior.Exists(x=>x.Id==b.Id&&x.Visible);
+            if(b.Id=="image")b.Visible=ImagePath.Length>0&&prior.Exists(x=>x.Id==b.Id&&x.Visible);
+            if(b.Id=="timer")b.Visible=prior.Exists(x=>x.Id==b.Id&&x.Visible);
+        }
+        foreach(var b in prior.Where(x=>x.Id.StartsWith("attachment:",StringComparison.Ordinal)))Blocks.Add(b);
+        Composition=null;
+        MusicButtons.Clear();
+    }
     public CanvasLayout? Composition { get; set; }
     public double Opacity { get; set; } = 1;
     public string BackgroundColor { get; set; } = "";
@@ -40,9 +59,9 @@ public sealed class OverlayLayout
     private static List<OverlayBlock> Defaults() => Catalog.Select(x => new OverlayBlock { Id = x.Id, Zone = x.Zone, Visible = x.Visible }).ToList();
     public OverlayLayout Copy() => new()
     {
-        Composition = Composition?.Copy(), Opacity = Opacity, Scale = Scale, Width = Width, Footer = Footer, RememberPosition = RememberPosition,
+        StudioVersion=StudioVersion, Composition = Composition?.Copy(), Opacity = Opacity, Scale = Scale, Width = Width, Footer = Footer, RememberPosition = RememberPosition,
         X = X, Y = Y, Note = Note, ImagePath = ImagePath, BackgroundColor=BackgroundColor,
-        BackgroundImagePath=BackgroundImagePath, BackgroundImageOpacity=BackgroundImageOpacity,
+        PlainBackground=PlainBackground, BackgroundImagePath=BackgroundImagePath, BackgroundImageOpacity=BackgroundImageOpacity,
         Attachments=(Attachments??new()).Where(x=>x!=null).Select(x=>x.Copy()).ToList(),
         MusicButtons=(MusicButtons??new()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),
         Blocks = (Blocks ?? new()).Where(x => x != null).Select(x => new OverlayBlock { Id = x.Id, Zone = x.Zone, Visible = x.Visible }).ToList()

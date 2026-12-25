@@ -17,6 +17,7 @@ namespace GraphiteCompanion.Services
     {
         public IntPtr Monitor;            // HMONITOR to capture
         internal int CaptureAdapter, CaptureOutput;
+        internal bool GraphicsCapture;
         public Rectangle MonitorBounds;
         public int RequestedHeight;       // 0 = native
         public int Height => RequestedHeight < MonitorBounds.Height ? RequestedHeight : 0;
@@ -37,7 +38,7 @@ namespace GraphiteCompanion.Services
     /// N seconds and joins them into one mp4 without re-encoding. Manual recording: a second FFmpeg writes a
     /// fragmented mp4 straight into the target folder (safe even if the PC crashes), finalised on stop.
     /// </summary>
-    public sealed class ReplayService : IDisposable, IAsyncDisposable
+    public sealed partial class ReplayService : IDisposable, IAsyncDisposable
     {
         public enum Encoder { None, Nvenc, Amf, Qsv, X264 }
 
@@ -63,23 +64,23 @@ namespace GraphiteCompanion.Services
         private RecordingAudio? bufferAudio, recordAudio;
         private Process? bufferProc, recordProc;
         private CaptureProgress? bufferProgress, recordProgress;
-        private ReplayRing? activeRing, previousRing;
+        private ReplayRing? activeRing;
+        private readonly List<ReplayRing> history = new();
         private bool ringInitialized;
         private string? recordTemp, recordRoot;
         private DateTime recordStarted;
         private bool recordHasAudio, disposalStarted;
         private Task? recordStopTask;
         private long cachedBufferBytes, bufferSizeCheckedAt;
-        private int cachedBufferedSeconds;
-        internal int BufferedSeconds
+        internal int BufferedSeconds => AvailableSeconds();
+        internal bool HasNewFrames => bufferProgress?.HasFrames == true;
+        internal string? AudioWarning => bufferAudio?.Warning;
+        internal bool BufferMatches(RecordOptions options) => BufferRunning && activeRing != null &&
+            (activeRing.Options with { CaptureAdapter = 0, CaptureOutput = 0, GraphicsCapture = false, Folder = options.Folder }) == options;
+        internal void SetReplayFolder(string folder)
         {
-            get
-            {
-                if (activeRing != null && bufferProgress != null)
-                    return Math.Clamp(bufferProgress.DurationSeconds, 0, activeRing.Options.ReplaySeconds);
-                BufferBytes();
-                return cachedBufferedSeconds;
-            }
+            if (activeRing != null) activeRing.Options.Folder = folder;
+            foreach (var ring in history) ring.Options.Folder = folder;
         }
         internal bool RecordingStopping => recordStopTask is { IsCompleted: false };
         public DateTime RecordingSince { get; private set; }
@@ -90,7 +91,7 @@ namespace GraphiteCompanion.Services
         public bool Recording => recordProc is { HasExited: false };
         internal bool HasBufferSession => bufferProc != null;
         internal bool HasRecordingSession => recordProc != null;
-        internal bool CanSaveReplay => ReplayToSave != null;
+        internal bool CanSaveReplay => history.Count != 0 || (activeRing != null && RingReady(activeRing));
         internal bool BufferReceivingFrames => BufferRunning && bufferProgress?.ReceivingFrames(Environment.TickCount64) == true;
         internal bool BufferMatches(IntPtr monitor, Size size) =>
             activeRing?.Options is { } options && options.Monitor == monitor && options.MonitorBounds.Size == size;
@@ -104,7 +105,7 @@ namespace GraphiteCompanion.Services
             public int DurationSeconds => (int)Math.Max(0, Interlocked.Read(ref mediaTimeUs) / 1_000_000);
 
             public bool HasFrames => Interlocked.Read(ref frames) > 0;
-            public bool ReceivingFrames(long now) => HasFrames && now - Interlocked.Read(ref lastFrame) < 15000;
+            public bool ReceivingFrames(long now) => HasFrames && now - Interlocked.Read(ref lastFrame) < 5000;
 
             public void Observe(string? line, long now)
             {
@@ -122,17 +123,23 @@ namespace GraphiteCompanion.Services
             {
                 // Desktop Duplication repeats static frames. Foreground focus and mouse
                 // input have no bearing on whether this capture is healthy.
-                return now - Interlocked.Read(ref lastFrame) >= 30000;
+                return now - Interlocked.Read(ref lastFrame) >= (HasFrames ? 6000 : 15000);
             }
         }
 
-        private sealed class ReplayRing(string directory, RecordOptions options)
+        internal sealed class ReplayRing(string directory, RecordOptions options)
         {
             public readonly string Directory = directory;
             public readonly RecordOptions Options = options;
+            public List<Segment>? Archived;
+            public double Duration;
+            public long LastPoll;
             public bool Ready;
+            public bool AudioInterrupted;
+            public readonly Queue<(int Time, string Title)> Titles = new();
             public bool DeletePending;
             public int Readers;
+            public bool Incomplete;
         }
 
         internal bool BufferStalled(long now, bool interacting) => bufferAudio?.Failed == true || bufferProgress?.Stalled(now, interacting) == true;
@@ -218,8 +225,10 @@ namespace GraphiteCompanion.Services
 
         private string VideoInput(RecordOptions o)
         {
-            var sb = new StringBuilder($"ddagrab=output_idx={o.CaptureOutput}:framerate={o.Fps}:draw_mouse=1:dup_frames=1");
-            if (o.Width > 0) sb.Append($",scale_d3d11=width={o.Width}:height={o.Height}");
+            var sb = new StringBuilder(o.GraphicsCapture
+                ? $"gfxcapture=hmonitor={(ulong)o.Monitor}:max_framerate={o.Fps}:capture_cursor=1:resize_mode=scale_aspect:width={(o.Width > 0 ? o.Width : o.MonitorBounds.Width)}:height={(o.Height > 0 ? o.Height : o.MonitorBounds.Height)}"
+                : $"ddagrab=output_idx={o.CaptureOutput}:framerate={o.Fps}:draw_mouse=1:dup_frames=1");
+            if (!o.GraphicsCapture && o.Width > 0) sb.Append($",scale_d3d11=width={o.Width}:height={o.Height}");
             // GPU frames go straight into NVENC / AMF; Quick Sync and x264 need them in normal memory
             if (Codec is Encoder.Qsv or Encoder.X264) sb.Append(",hwdownload,format=bgra");
             return sb.ToString();
@@ -287,6 +296,7 @@ namespace GraphiteCompanion.Services
             ObjectDisposedException.ThrowIf(disposalStarted, this);
             o = BindCapture(o);
             StopBuffer(preserve);
+            LastError = null;
             if (!ringInitialized)
             {
                 Directory.CreateDirectory(RingDir);
@@ -300,9 +310,9 @@ namespace GraphiteCompanion.Services
             activeRing = new ReplayRing(directory, o);
             try
             {
-            bufferAudio = CreateAudio(o);
+            bufferAudio = o.HasAudio ? new RecordingAudio(o.SystemSound, o.Microphone, o.MicrophoneDeviceId, resilient: true) : null;
             // spare segments: saving copies the oldest ones while FFmpeg keeps writing, long replays need more room
-            int wrap = o.ReplaySeconds / SegmentSeconds + Math.Max(10, o.ReplaySeconds / 10);
+            int wrap = o.ReplaySeconds / SegmentSeconds + Math.Max(30, o.ReplaySeconds / 10);
             // Timestamps run on continuously across the segments (no -reset_timestamps): a segment holds 46 or 47
             // AAC frames (0.98 / 1.003 s), so joining zero-based segments shifted the sound by ~20 ms every second -
             // clicks, gaps and drift in saved replays. Continuous MPEG-TS segments are simply glued byte by byte.
@@ -327,65 +337,12 @@ namespace GraphiteCompanion.Services
             StopProcessAsync(DetachProcess(ref bufferProc, bufferAudio), withAudio, preserve ? 250 : 1500).GetAwaiter().GetResult();
             bufferSizeCheckedAt = 0;
             bufferProgress = null;
-            if (activeRing is { } ring && preserve && RingReady(ring))
-            {
-                ReleaseRing(previousRing);
-                previousRing = ring;
-            }
+            if (activeRing is { } ring && preserve && Archive(ring))
+                history.Add(ring);
             else ReleaseRing(activeRing);
             activeRing = null;
-            if (!preserve)
-            {
-                ReleaseRing(previousRing);
-                previousRing = null;
-            }
+            if (!preserve) ClearHistory();
             DropAudio(ref bufferAudio);
-        }
-
-        private ReplayRing? ReplayToSave => activeRing is { } ring && RingReady(ring) ? ring : previousRing;
-
-        private static List<FileInfo> CompletedSegments(ReplayRing ring)
-        {
-            var timeline = ReadTimeline(ring);
-            if (timeline != null) return timeline.Select(s => s.File).Where(f => f.Exists && f.Length > 0).ToList();
-            var segments = new DirectoryInfo(ring.Directory).GetFiles("seg*.ts")
-                .OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
-            // The newest segment can still be open or truncated when a capture is interrupted.
-            return segments.Take(Math.Max(0, segments.Count - 1)).Where(f => f.Length > 0).ToList();
-        }
-
-        private static List<(FileInfo File, double Start, double End)>? ReadTimeline(ReplayRing ring)
-        {
-            string path = Path.Combine(ring.Directory, "segments.csv");
-            if (!File.Exists(path)) return null;
-            var result = new List<(FileInfo, double, double)>();
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            while (reader.ReadLine() is { } line)
-            {
-                int last = line.LastIndexOf(','), first = last > 0 ? line.LastIndexOf(',', last - 1) : -1;
-                if (first < 0 || !double.TryParse(line.AsSpan(first + 1, last - first - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double start) ||
-                    !double.TryParse(line.AsSpan(last + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double end) || end <= start) continue;
-                string name = Path.GetFileName(line[..first].Trim('"'));
-                if (!name.StartsWith("seg", StringComparison.Ordinal) || !name.EndsWith(".ts", StringComparison.Ordinal)) continue;
-                result.Add((new FileInfo(Path.Combine(ring.Directory, name)), start, end));
-            }
-            return result;
-        }
-
-        private static bool RingReady(ReplayRing ring)
-        {
-            try { return ring.Ready || (ring.Ready = CompletedSegments(ring).Count > 0); }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-        }
-
-        internal void PrunePreviousBuffer()
-        {
-            if (previousRing == null || activeRing is not { } ring || !RingReady(ring)) return;
-            ReleaseRing(previousRing);
-            previousRing = null;
-            bufferSizeCheckedAt = 0;
         }
 
         private static void ReleaseRing(ReplayRing? ring)
@@ -398,84 +355,6 @@ namespace GraphiteCompanion.Services
         private static void DeleteRingDirectory(string directory)
         {
             try { Directory.Delete(directory, true); } catch { }
-        }
-
-        /// <summary>Saves the last N seconds as an mp4; returns the file path.</summary>
-        public async Task<string> SaveReplayAsync(string title)
-        {
-            var ring = ReplayToSave ?? throw new InvalidOperationException("Буфер ещё пуст — подождите пару секунд");
-            var options = ring.Options;
-            var complete = CompletedSegments(ring);
-            int need = (int)Math.Ceiling(options.ReplaySeconds / (double)SegmentSeconds);
-            var take = complete.Skip(Math.Max(0, complete.Count - need)).ToList();
-            double trimStart = 0;
-            var timeline = ReadTimeline(ring);
-            if (timeline is { Count: > 0 })
-            {
-                double start = Math.Max(timeline[0].Start, timeline[^1].End - options.ReplaySeconds);
-                var selected = timeline.Where(s => s.End > start).ToList();
-                take = selected.Select(s => s.File).ToList();
-                trimStart = Math.Max(0, start - selected[0].Start);
-            }
-            if (take.Count == 0) throw new InvalidOperationException("Буфер ещё пуст — подождите пару секунд");
-
-            // copy first: FFmpeg keeps overwriting the ring while we join
-            string snap = Path.Combine(Path.GetTempPath(), "IOCompanionReplay-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(snap);
-            ring.Readers++;
-            string? pending = null;
-            try
-            {
-                // glue the segments into one MPEG-TS stream (oldest first, they are overwritten first). Their
-                // timestamps are continuous, so audio stays sample-exact across the joins. Off the UI thread:
-                // long replays are gigabytes.
-                string joined = Path.Combine(snap, "replay.ts");
-                await Task.Run(() =>
-                {
-                    using var dst = new FileStream(joined, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-                    foreach (var seg in take)
-                    {
-                        long start = dst.Position;
-                        try
-                        {
-                            using var src = new FileStream(seg.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
-                            if (src.Length != seg.Length || File.GetLastWriteTimeUtc(seg.FullName) != seg.LastWriteTimeUtc)
-                                throw new IOException("Сегмент буфера уже перезаписан — повторите сохранение");
-                            src.CopyTo(dst);
-                            if (src.Length != seg.Length || File.GetLastWriteTimeUtc(seg.FullName) != seg.LastWriteTimeUtc)
-                                throw new IOException("Сегмент буфера уже перезаписан");
-                        }
-                        catch (IOException)
-                        {
-                            // A failed / overwritten segment must not leave a partial TS packet in the snapshot.
-                            dst.SetLength(start);
-                            dst.Position = start;
-                            throw; // Never report a shortened replay as a successful full save.
-                        }
-                    }
-                });
-                if (new FileInfo(joined).Length == 0) throw new IOException("Буфер ещё не готов — повторите сохранение через пару секунд");
-                Directory.CreateDirectory(options.Folder);
-                string target = UniquePath(options.Folder, "Повтор", title, DateTime.Now);
-                pending = Path.Combine(Path.GetDirectoryName(target)!, $".replay-{Guid.NewGuid():N}.saving.mp4");
-                // A TS declares its AAC stream even when early segments contain no audio packets.
-                // The default short probe leaves its sample rate unknown and MP4 fails with a zero-byte file.
-                long analyzeUs = (options.ReplaySeconds + 5L) * 1_000_000;
-                string log = $"replay-save-{logSuffix}.log";
-                int code = await FfmpegInstaller.RunAsync(
-                    $"-y -analyzeduration {analyzeUs} -probesize 67108864 -i \"{joined}\" " +
-                    $"-ss {trimStart.ToString("0.######", CultureInfo.InvariantCulture)} -map 0:v:0 -map 0:a:0? -t {options.ReplaySeconds} -c copy -abort_on empty_output -avoid_negative_ts make_zero -movflags +faststart \"{pending}\"",
-                    Math.Max(120000, options.ReplaySeconds * 1000), log);
-                if (code != 0 || !File.Exists(pending) || new FileInfo(pending).Length == 0)
-                    throw new IOException($"FFmpeg не смог собрать ролик. Подробности: {Path.Combine(SettingsStore.Folder, log)}");
-                return CommitRecording(pending, options.Folder, "Повтор", title, DateTime.Now);
-            }
-            finally
-            {
-                if (--ring.Readers == 0 && ring.DeletePending) DeleteRingDirectory(ring.Directory);
-                if (pending != null) { try { File.Delete(pending); } catch { } }
-                try { Directory.Delete(snap, true); } catch { }
-            }
         }
 
         // ---------------- manual recording ----------------
@@ -511,14 +390,16 @@ namespace GraphiteCompanion.Services
         public async Task<string?> StopRecordingAsync(string game, bool interrupted = false)
         {
             if (recordProc == null) return null;
-            var process = DetachProcess(ref recordProc, recordAudio);
+            var stoppedAudio = recordAudio;
+            recordAudio = null;
+            var process = DetachProcess(ref recordProc, stoppedAudio);
             string? temp = recordTemp, root = recordRoot;
             DateTime started = recordStarted;
             recordTemp = recordRoot = null;
             recordProgress = null;
             recordStopTask = StopProcessAsync(process, recordHasAudio, interrupted ? 250 : 1500);
-            await recordStopTask;
-            DropAudio(ref recordAudio);
+            try { await recordStopTask; }
+            finally { DropAudio(ref stoppedAudio); }
             if (temp == null || root == null || !File.Exists(temp)) return null;
             if (new FileInfo(temp).Length == 0) { File.Delete(temp); return null; }
             // the folder is chosen now: the game that was really played, not what happened to be in front at the start
@@ -720,12 +601,7 @@ namespace GraphiteCompanion.Services
             try
             {
                 cachedBufferBytes = (activeRing == null ? 0 : new DirectoryInfo(activeRing.Directory).EnumerateFiles().Sum(f => f.Length)) +
-                                    (previousRing == null ? 0 : new DirectoryInfo(previousRing.Directory).EnumerateFiles().Sum(f => f.Length));
-                var savedRing = ReplayToSave;
-                cachedBufferedSeconds = savedRing == null ? 0 : Math.Min(savedRing.Options.ReplaySeconds,
-                    CompletedSegments(savedRing).Count * SegmentSeconds);
-                if (savedRing != null && ReadTimeline(savedRing) is { Count: > 0 } timeline)
-                    cachedBufferedSeconds = Math.Min(savedRing.Options.ReplaySeconds, (int)(timeline[^1].End - timeline[0].Start));
+                                    history.Sum(r => r.Archived!.Sum(segment => segment.File.Length));
                 bufferSizeCheckedAt = now;
                 return cachedBufferBytes;
             }
@@ -754,8 +630,8 @@ namespace GraphiteCompanion.Services
                 StopProcessAsync(recording, recordHasAudio, 1500), recordStopTask ?? Task.CompletedTask);
             bufferProgress = recordProgress = null;
             ReleaseRing(activeRing);
-            ReleaseRing(previousRing);
-            activeRing = previousRing = null;
+            ClearHistory();
+            activeRing = null;
             DropAudio(ref bufferAudio);
             DropAudio(ref recordAudio);
             job.Dispose();

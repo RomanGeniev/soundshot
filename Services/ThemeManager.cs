@@ -15,7 +15,7 @@ namespace GraphiteCompanion.Services
             new("Violet",  "Фиолетовый", Hex("#5B8CFF"), Hex("#9B6BFF"), Hex("#6E97FF")),
             new("Red",     "Красный",    Hex("#FF4D6D"), Hex("#FF8A3D"), Hex("#FF5C7A")),
             new("Green",   "Зелёный",    Hex("#22C55E"), Hex("#14B8A6"), Hex("#34D399")),
-            new("Cyan",    "Бирюзовый",  Hex("#06B6D4"), Hex("#3B82F6"), Hex("#22D3EE")),
+            new("Cyan",    "Бирюзовый",  Hex("#81FFEC"), Hex("#29BFEC"), Hex("#59E6D7")),
             new("Orange",  "Оранжевый",  Hex("#F97316"), Hex("#F43F5E"), Hex("#FB923C")),
             new("Pink",    "Розовый",    Hex("#EC4899"), Hex("#8B5CF6"), Hex("#F472B6")),
         };
@@ -72,24 +72,24 @@ namespace GraphiteCompanion.Services
             if (light)
             {
                 Set("BgBrush", "#F3F5FA"); Set("CardBrush", "#FFFFFF"); Set("CardHoverBrush", "#F2F5FB");
-                Set("CardBorderBrush", "#DDE3EE"); Set("InsetBrush", "#EEF1F7"); Set("TextBrush", "#141A26");
-                Set("SubTextBrush", "#5B667A"); Set("TrackBrush", "#D7DDE8"); Set("GoodBrush", "#16A34A");
-                Set("WarnBrush", "#B7791F"); Set("GhostBrush", "#EEF1F7"); Set("GhostHoverBrush", "#E3E8F2");
-                Set("GhostPressedBrush", "#D6DDEB"); Set("MutedBgBrush", "#FFE3E8"); Set("MutedFgBrush", "#E0355A");
+                Set("CardBorderBrush", "#DDE3EE"); Set("InsetBrush", "#EEF1F7"); Set("TextBrush", "#141A25");
+                Set("SubTextBrush", "#5B667A"); Set("TrackBrush", "#D7DDE8"); Set("GoodBrush", "#08754F");
+                Set("WarnBrush", "#895313"); Set("GhostBrush", "#EEF1F7"); Set("GhostHoverBrush", "#E3E8F2");
+                Set("GhostPressedBrush", "#D6DDEB"); Set("MutedBgBrush", "#FFE3E8"); Set("MutedFgBrush", "#AD2041");
                 Set("SwitchOffBrush", "#C5CDDB"); Set("PopupBrush", "#F7FFFFFF"); Set("BannerBrush", "#FFF4DD");
                 Set("BannerBorderBrush", "#F2D492"); Set("ZeroLineBrush", "#C9D1DF");
                 r["SelectedBrush"] = Freeze(new SolidColorBrush(Mix(Hex("#FFFFFF"), accent.Solid, 0.12)));
             }
             else
             {
-                Set("BgBrush", "#0B0E14"); Set("CardBrush", "#141A26"); Set("CardHoverBrush", "#1A2132");
-                Set("CardBorderBrush", "#232C3E"); Set("InsetBrush", "#0F141F"); Set("TextBrush", "#E8ECF4");
-                Set("SubTextBrush", "#8A94A8"); Set("TrackBrush", "#222A3B"); Set("GoodBrush", "#3DDC97");
+                Set("BgBrush", "#0A0D14"); Set("CardBrush", "#141A25"); Set("CardHoverBrush", "#1A2132");
+                Set("CardBorderBrush", "#252E3D"); Set("InsetBrush", "#0D121C"); Set("TextBrush", "#F2F6FC");
+                Set("SubTextBrush", "#A6B4C7"); Set("TrackBrush", "#313C50"); Set("GoodBrush", "#3DDC97");
                 Set("WarnBrush", "#F5A524"); Set("GhostBrush", "#1A2132"); Set("GhostHoverBrush", "#232C42");
                 Set("GhostPressedBrush", "#2B3550"); Set("MutedBgBrush", "#3A2330"); Set("MutedFgBrush", "#FF7A90");
                 Set("SwitchOffBrush", "#2A3347"); Set("PopupBrush", "#F2121722"); Set("BannerBrush", "#2A200C");
                 Set("BannerBorderBrush", "#5C4512"); Set("ZeroLineBrush", "#2A3347");
-                r["SelectedBrush"] = Freeze(new SolidColorBrush(Mix(Hex("#141A26"), accent.Solid, 0.16)));
+                r["SelectedBrush"] = Freeze(new SolidColorBrush(Mix(Hex("#141A25"), accent.Solid, 0.16)));
             }
 
             if(customBackground)
@@ -111,15 +111,26 @@ namespace GraphiteCompanion.Services
                 Paint("SelectedBrush",Mix(card,accent.Solid,light ? .12 : .16));
             }
 
-            bool custom = TryCustomColor(accentKey, out _);
+            Color surface = ((SolidColorBrush)r["CardBrush"]).Color;
+            Color backdrop = ((SolidColorBrush)r["BgBrush"]).Color;
             Color readable = accent.Solid;
-            if (custom && (light ? Luminance(readable) > .4 : Luminance(readable) < .15))
-                readable = Mix(readable, light ? Colors.Black : Colors.White, .55);
+            Color toward = light ? Colors.Black : Colors.White;
+            for (int i=0; i<20 && Contrast(readable,surface)<4.5; i++) readable=Mix(readable,toward,.1);
+            Color onAccent = Luminance(readable) > .179 ? Colors.Black : Colors.White;
+            Color begin=accent.A, end=accent.B;
+            Color text = Luminance(Mix(begin,end,.5)) > .179 ? Colors.Black : Colors.White;
+            Color opposite = text == Colors.Black ? Colors.White : Colors.Black;
+            for(int i=0;i<20 && Contrast(begin,text)<4.5;i++) begin=Mix(begin,opposite,.1);
+            for(int i=0;i<20 && Contrast(end,text)<4.5;i++) end=Mix(end,opposite,.1);
             r["AccentBrush"] = Freeze(new SolidColorBrush(readable));
-            r["AccentSolidTextBrush"] = Freeze(new SolidColorBrush(Luminance(readable) > .179 ? Colors.Black : Colors.White));
-            r["AccentTextBrush"] = Freeze(new SolidColorBrush(custom && Luminance(accent.Solid) > .179 ? Colors.Black : Colors.White));
+            r["AccentSolidTextBrush"] = Freeze(new SolidColorBrush(onAccent));
+            r["AccentTextBrush"] = Freeze(new SolidColorBrush(text));
+            r["MenuBrush"] = Freeze(new SolidColorBrush(Mix(backdrop,surface,.62)));
+            Set("StudioBlueBrush",light?"#2761B0":"#83BEFF");Set("VoicePurpleBrush",light?"#7050BA":"#BEA2FF");
+            r["StudioOutputBrush"] = Freeze(new LinearGradientBrush(Mix(surface,accent.A,light?.105:.14),surface,25));
+            r["StudioCaptureBrush"] = Freeze(new LinearGradientBrush(Mix(surface,accent.B,light?.075:.095),surface,55));
             r["AccentBorderBrush"] = Freeze(new SolidColorBrush(WithAlpha(accent.Solid, 0x60)));
-            r["AccentGradient"] = Freeze(new LinearGradientBrush(accent.A, accent.B, new Point(0, 0), new Point(1, 1)));
+            r["AccentGradient"] = Freeze(new LinearGradientBrush(begin, end, new Point(0, 0), new Point(1, 1)));
             r["CurveFillBrush"] = Freeze(new LinearGradientBrush(WithAlpha(accent.A, 0x55), WithAlpha(accent.B, 0x08), 90));
             r["SpectrumBrush"] = Freeze(new LinearGradientBrush(WithAlpha(accent.Solid, light ? (byte)0x55 : (byte)0x46), WithAlpha(accent.B, 0x0C), 90));
 

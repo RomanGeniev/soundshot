@@ -14,9 +14,7 @@ public partial class MainWindow
     private void InitNavigationLayout()
     {
         navigationButtons=SidebarNavigation.Children.OfType<RadioButton>().ToDictionary(b=>(string)b.Tag);
-        var edit=SnapBoard.Button("✎  Меню",()=>EditNavigation(),"Порядок, названия и видимость разделов");
-        edit.Margin=new Thickness(6,8,6,0);DockPanel.SetDock(edit,Dock.Bottom);SidebarHost.Children.Insert(1,edit);
-        if(settings.Navigation!=null)ApplyNavigationLayout();
+        ApplyNavigationLayout();
     }
     private string NavigationName(string id,string fallback) => NavigationLayout.Normalize(settings.Navigation).FirstOrDefault(n=>n.Id==id)?.Name??fallback;
     private void ApplyNavigationLayout()
@@ -25,10 +23,12 @@ public partial class MainWindow
         SidebarNavigation.Children.Clear();
         foreach(var item in NavigationLayout.Normalize(settings.Navigation)) {
             var button=navigationButtons[item.Id];button.Visibility=item.Visible?Visibility.Visible:Visibility.Collapsed;
-            if(button.Content is StackPanel panel && panel.Children.Count>1 && panel.Children[1] is TextBlock title) {title.Text=item.Name;title.TextTrimming=TextTrimming.CharacterEllipsis;title.MaxWidth=136;title.Visibility=settings.SidebarCollapsed?Visibility.Hidden:Visibility.Visible;}
+            if(button.Content is StackPanel panel && panel.Children.Count>1 && panel.Children[1] is TextBlock title) {title.Text=item.Name;title.TextTrimming=TextTrimming.CharacterEllipsis;title.MaxWidth=170;title.Visibility=settings.SidebarCollapsed?Visibility.Collapsed:Visibility.Visible;}
             button.ToolTip=item.Name;System.Windows.Automation.AutomationProperties.SetName(button,item.Name);SidebarNavigation.Children.Add(button);
         }
         PageTitle.Text=NavigationName(layoutPage,PageTitle.Text);
+        if(Caption.ActualWidth>0)AdaptHeader(Caption.ActualWidth);
+        if (navigationButtons.TryGetValue(layoutPage, out var selected) && selected.Visibility == Visibility.Collapsed) ShowOverview();
     }
     private void EditNavigation()
     {
@@ -46,7 +46,7 @@ public partial class MainWindow
         }
         var board=new SnapBoard(cards){SingleColumn=true};
         var root=new DockPanel{Margin=new Thickness(18)};
-        var hint=SnapBoard.Text("Перетащите пункт, чтобы изменить порядок. Нажмите пункт: «Название» — переименовать, × — скрыть.");hint.Margin=new Thickness(0,0,0,16);DockPanel.SetDock(hint,Dock.Top);root.Children.Add(hint);
+        var hint=SnapBoard.Text("Перетащите пункт, чтобы изменить порядок. Нажмите на него для переименования или × для скрытия.");hint.Margin=new Thickness(0,0,0,16);DockPanel.SetDock(hint,Dock.Top);root.Children.Add(hint);
         var actions=board.EmbedEditorTools();actions.Margin=new Thickness(0,12,0,0);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);root.Children.Add(board);
         var host=Window.GetWindow(SidebarHost);
         var window=new Window{Title="Настроить меню SoundShot",Width=610,Height=690,MinWidth=500,MinHeight=460,Owner=host,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=root};

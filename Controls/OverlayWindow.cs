@@ -31,8 +31,9 @@ namespace GraphiteCompanion.Controls
         private readonly Popup outputPopup = new() { StaysOpen = true, AllowsTransparency = true, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.Fade };
         private readonly StackPanel outputItems = new();
         private readonly TextBlock outputError = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 6, 12, 10), Visibility = Visibility.Collapsed };
+        private readonly TextBlock replayContext = new() { TextAlignment=TextAlignment.Center, TextTrimming=TextTrimming.CharacterEllipsis, FontSize=12, Margin=new Thickness(0,0,0,3) };
         private readonly Button replayButton = new(), recordButton = new(), shotButton = new(), regionButton = new();
-        private readonly TextBlock title = new() { FontSize = 22, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock title = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock subtitle = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly RadioButton[] modes = new RadioButton[3];
         private readonly CheckBox eqSwitch = new() { Content = "Эквалайзер" };
@@ -192,8 +193,8 @@ namespace GraphiteCompanion.Controls
             SourceInitialized += (_, _) =>
             {
                 hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                // Apply before the first Show; even the first mouse click must leave the game active.
-                SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000); // WS_EX_NOACTIVATE
+                // Keep the game active when its pointer is already free.
+                if (!interactivePointer) SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000); // WS_EX_NOACTIVATE
                 var source = HwndSource.FromHwnd(hwnd);
                 source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
                 source.AddHook(WindowProc);
@@ -245,7 +246,9 @@ namespace GraphiteCompanion.Controls
                     var box = new Border { Child = clickerPanel, Padding = new Thickness(18), CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1) };
                     box.SetResourceReference(Border.BackgroundProperty, "CardBrush");
                     box.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
-                    clickerPopup.Child = box;
+                    var scroll = new ScrollViewer { Content = box, MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 80),
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                    clickerPopup.Child = scroll;
                 }
                 clickerPopup.IsOpen = !clickerPopup.IsOpen;
                 RefreshClickerButton();
@@ -258,38 +261,59 @@ namespace GraphiteCompanion.Controls
             close.SetResourceReference(StyleProperty, "GhostButton");
             close.Click += (_, _) => Close();
             var headerButtons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            headerButtons.Children.Add(openApp);
-            headerButtons.Children.Add(timerButton);
-            headerButtons.Children.Add(clickerButton);
-            headerButtons.Children.Add(CreateGamesButton());
-            headerButtons.Children.Add(keys);
-            var customize = new Button { Content = "Изменить вид", Padding = new Thickness(10, 8, 10, 8), ToolTip = "Настроить оверлей" };
+            var gallery=new Button{ToolTip="Открыть галерею SoundShot",Content=Glyph("\uE8B9",16)};
+            gallery.SetResourceReference(StyleProperty,"GhostButton");
+            System.Windows.Automation.AutomationProperties.SetName(gallery,"Галерея");
+            gallery.Click+=(_,_)=>{Close();main.OpenStudioGallery();};
+            var games=CreateGamesButton();
+            var customize = new Button { Content = Labeled("\uE70F","Изменить вид",null,false), ToolTip = "Переставить блоки, изменить размер или вернуть скрытые" };
             customize.SetResourceReference(StyleProperty, "GhostButton");
-            System.Windows.Automation.AutomationProperties.SetName(customize, "Настроить оверлей");
+            System.Windows.Automation.AutomationProperties.SetName(customize, "Изменить вид оверлея");
             customize.Click += (_, _) => EditLayout();
-            headerButtons.Children.Add(customize);
-            headerButtons.Children.Add(close);
-            // One spacing rule for every header action, including the text button.
-            // Local values override theme defaults so the keyboard and editor never touch.
-            foreach(FrameworkElement action in headerButtons.Children)
-                action.Margin=new Thickness(0,0,6,0);
-            close.Margin=new Thickness(0);
+            close.ToolTip="Скрыть оверлей · Esc";
+            System.Windows.Automation.AutomationProperties.SetName(close,"Скрыть оверлей");
+            System.Windows.Automation.AutomationProperties.SetName(keys,"Горячие клавиши");
+            foreach(var b in new[]{timerButton,clickerButton,games,gallery,keys,customize,close}){
+                b.Margin=new Thickness(2,0,2,0);b.Padding=new Thickness(11,7,11,7);b.MinHeight=39;
+                b.Background=Brushes.Transparent;b.BorderBrush=Brushes.Transparent;b.FontWeight=FontWeights.SemiBold;
+                b.SetResourceReference(StyleProperty,"OverlayAction");
+                headerButtons.Children.Add(b);
+            }
+            openApp.Content = new System.Windows.Shapes.Path{
+                Data=Geometry.Parse("M 1,9 L 1,14 M 6,5 L 6,18 M 11,1 L 11,22 M 16,6 L 16,17 M 21,3 L 21,20 M 26,8 L 26,15"),
+                StrokeThickness=2.6,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round
+            };
+            ((System.Windows.Shapes.Path)openApp.Content).SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"AccentTextBrush");
+            openApp.SetResourceReference(StyleProperty,"AccentButton");
+            openApp.Padding=new Thickness(0);openApp.Width=40;openApp.Height=40;openApp.Margin=new Thickness(0,0,12,0);
             titles.Margin=new Thickness(0,0,12,0);
-            var header = new Grid();
-            header.ColumnDefinitions.Add(new ColumnDefinition());
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var header = new DockPanel();
+            DockPanel.SetDock(openApp,Dock.Left);header.Children.Add(openApp);
+            DockPanel.SetDock(headerButtons,Dock.Right);header.Children.Add(headerButtons);
+            var active=new Border{CornerRadius=new CornerRadius(11),Padding=new Thickness(13,10,13,10),Margin=new Thickness(6,0,6,0),VerticalAlignment=VerticalAlignment.Center,Child=Labeled("\uE9E9","Микшер",null,false)};
+            active.SetResourceReference(Border.BackgroundProperty,"SelectedBrush");active.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"AccentBrush");
+            DockPanel.SetDock(active,Dock.Right);header.Children.Add(active);
             header.Children.Add(titles);
-            Grid.SetColumn(headerButtons, 1);
-            header.Children.Add(headerButtons);
             dragArea = new Border
             {
-                Child = header, Background = Brushes.Transparent, Cursor = Cursors.SizeAll,
-                Padding = new Thickness(30, 24, 30, 0), ToolTip = "Потяните, чтобы переместить оверлей",
+                Child = header, Cursor = Cursors.SizeAll,CornerRadius=new CornerRadius(18),
+                Padding = new Thickness(14,11,9,11),Margin=new Thickness(16,14,16,12),
+                ToolTip = "Потяните, чтобы переместить оверлей",BorderThickness=new Thickness(1)
+            };
+            dragArea.SetResourceReference(Border.BackgroundProperty,"MenuBrush");
+            dragArea.SetResourceReference(Border.BorderBrushProperty,"CardBorderBrush");
+            header.SizeChanged+=(_,_)=>{
+                var wide=header.ActualWidth>=855;
+                active.Visibility=header.ActualWidth>=860?Visibility.Visible:Visibility.Collapsed;
+                customize.Content=wide?Labeled("\uE70F","Изменить вид",null,false):Glyph("\uE70F",15);
+                timerButton.Content=wide?Labeled("\uE916","Таймер",null,false):Glyph("\uE916",16);
+                clickerButton.Content=wide?Labeled("\uE962","Кликер",null,false):Glyph("\uE962",16);
+                gallery.Content=wide?Labeled("\uE8B9","Галерея",null,false):Glyph("\uE8B9",16);
             };
             dragArea.PreviewMouseLeftButtonDown += (_, e) =>
             {
                 // Keep the entire toolbar out of the drag surface, including future buttons.
-                if (headerButtons.IsMouseOver) return;
+                if (headerButtons.IsMouseOver||openApp.IsMouseOver) return;
                 e.Handled = StartDragging(Pointer());
             };
             dragArea.PreviewMouseLeftButtonUp += (_, e) =>
@@ -406,7 +430,8 @@ namespace GraphiteCompanion.Controls
             });
             left.Children.Add(voiceCard);
             left.Children.Add(Section("КУДА ИДЁТ ЗВУК"));
-            outputButton.SetResourceReference(StyleProperty, "GhostButton");
+            outputButton.SetResourceReference(StyleProperty, "OverlayAction");
+            outputButton.Background=Brushes.Transparent;outputButton.FontSize=19;outputButton.FontWeight=FontWeights.SemiBold;
             outputButton.Padding = new Thickness(14, 10, 14, 10);
             outputButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             outputButton.Click += (_, _) =>
@@ -435,8 +460,10 @@ namespace GraphiteCompanion.Controls
             var recRow = new UniformGrid { Columns = 4 };
             foreach (var b in new[] { replayButton, recordButton, shotButton, regionButton })
             {
-                b.SetResourceReference(StyleProperty, "GhostButton");
-                b.Padding = new Thickness(6, 10, 6, 10);
+                b.SetResourceReference(StyleProperty,"OverlayAction");
+                if(b==replayButton){b.SetResourceReference(BackgroundProperty,"AccentBrush");b.SetResourceReference(ForegroundProperty,"AccentSolidTextBrush");}
+                else b.Background=Brushes.Transparent;
+                b.Padding = new Thickness(4, 8, 4, 8);
                 b.Margin = new Thickness(b == replayButton ? 0 : 3, 0, b == regionButton ? 0 : 3, 0);
                 recRow.Children.Add(b);
             }
@@ -446,7 +473,7 @@ namespace GraphiteCompanion.Controls
             HelpTips.Set(regionButton, "Выделить область, сохранить снимок в галерею и скопировать в буфер обмена. Esc — отмена.");
             shotButton.Click += async (_, _) => { Close(); await main.TakeScreenshot(); };
 
-            var appsScroll = new ScrollViewer { Content = apps, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var appsScroll = new ScrollViewer { Content = apps, MinHeight=178, MaxHeight = 322, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
             var right = new StackPanel();
             right.Children.Add(Section("ЗАПИСЬ ЭКРАНА", first: true));
@@ -464,13 +491,13 @@ namespace GraphiteCompanion.Controls
             nowPlaying = new NowPlayingCard(main);
             layout = main.GetOverlayLayout().Normalize();
             InitializeBlocks(left, right, modeBox, eqRow, volRow, recRow, appsScroll);
-            overlayBoard.ModeChanged += () => { openApp.IsEnabled = timerButton.IsEnabled = clickerButton.IsEnabled = keys.IsEnabled = !IsLayoutEditing; };
+            overlayBoard.ModeChanged += () => { openApp.IsEnabled = timerButton.IsEnabled = clickerButton.IsEnabled = keys.IsEnabled = gallery.IsEnabled = games.IsEnabled = customize.IsEnabled = !IsLayoutEditing; };
             footer.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
             var layoutDock = new DockPanel(); layoutContent = layoutDock;
             DockPanel.SetDock(dragArea, Dock.Top); layoutDock.Children.Add(dragArea);
             footer.Margin = new Thickness(30, 0, 30, 12); DockPanel.SetDock(footer, Dock.Bottom); layoutDock.Children.Add(footer);
             DockPanel.SetDock(clickerPopup, Dock.Bottom); layoutDock.Children.Add(clickerPopup);
-            overlayBoard.Margin = new Thickness(24, 0, 24, 8); layoutDock.Children.Add(overlayBoard);
+            overlayBoard.Margin = new Thickness(16, 0, 8, 6); layoutDock.Children.Add(overlayBoard);
 
             var backdrop = new Grid();backdrop.Children.Add(backgroundPicture);backdrop.Children.Add(layoutContent);
             var panel = new Border
@@ -482,6 +509,7 @@ namespace GraphiteCompanion.Controls
             panel.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background"){Source=this});
             panel.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
             panel.MouseLeftButtonDown += (_, _) => outputPopup.IsOpen = false;
+            panel.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"TextBrush");
             Content = panel;
             ApplyLayout(layout);
             PreviewKeyDown += (_, e) =>
@@ -525,7 +553,8 @@ namespace GraphiteCompanion.Controls
             if (clickerHighlighted != highlighted)
             {
                 clickerHighlighted = highlighted;
-                clickerButton.SetResourceReference(StyleProperty, highlighted ? "AccentButton" : "GhostButton");
+                clickerButton.SetResourceReference(StyleProperty,"OverlayAction");
+                clickerButton.SetResourceReference(BackgroundProperty,highlighted?"SelectedBrush":"MenuBrush");
             }
             System.Windows.Automation.AutomationProperties.SetItemStatus(clickerButton, running ? "Автокликер работает" : "Автокликер остановлен");
             if (!CanDismissForClicker()) { clickerLeaveTimer.Stop(); clickerLeaveArmed = false; return; }
@@ -563,15 +592,19 @@ namespace GraphiteCompanion.Controls
         private void RefreshTimerVisibility()
         {
             bool shown = main.CountdownTimer.IsShown && (layout?.Blocks.FirstOrDefault(x => x.Id == "timer")?.Visible ?? true);
-            timerCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-            timerButton.SetResourceReference(StyleProperty, shown ? "AccentButton" : "GhostButton");
+            // The outer edit tile owns block visibility. Its content must be
+            // measurable immediately when a hidden block is restored in a draft.
+            bool preview=IsLayoutEditing&&beforeEditing?.Blocks.Any(b=>b.Id=="timer"&&!b.Visible)==true;
+            timerCard.Visibility = main.CountdownTimer.IsShown||preview ? Visibility.Visible : Visibility.Collapsed;
+            timerButton.SetResourceReference(StyleProperty,"OverlayAction");
+            timerButton.SetResourceReference(BackgroundProperty,shown?"SelectedBrush":"MenuBrush");
             System.Windows.Automation.AutomationProperties.SetItemStatus(timerButton, shown ? "Таймер показан" : "Таймер скрыт");
         }
 
         private TextBlock Section(string text, bool first = false)
         {
-            var t = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, first ? 14 : 22, 0, 8) };
-            t.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
+            var t = new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 9) };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
             return t;
         }
 
@@ -598,7 +631,7 @@ namespace GraphiteCompanion.Controls
             else sp.Children.Add(title);
             var hint = new TextBlock { Text = hotkey, FontSize = 11, Margin = new Thickness(0, 3, 0, 0),
                 TextWrapping = TextWrapping.Wrap, TextAlignment = vertical ? TextAlignment.Center : TextAlignment.Left };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
+            hint.SetResourceReference(TextBlock.ForegroundProperty, hotkey==main.HotkeyLabel("replay")?"AccentTextBrush":"SubTextBrush");
             sp.Children.Add(hint);
             return sp;
         }
@@ -611,7 +644,9 @@ namespace GraphiteCompanion.Controls
             foregroundAtOpen=OverlayDisplay.ForegroundDescription();
             SHQueryUserNotificationState(out fullscreenState);
             Refresh();
-            screenBounds = OverlayDisplay.ForegroundBounds()??PointerScreen();
+            var foregroundScreen = OverlayDisplay.ForegroundBounds();
+            PreparePointer(foregroundScreen);
+            screenBounds = foregroundScreen ?? PointerScreen();
             WindowStartupLocation = WindowStartupLocation.Manual;
             // The first HWND may still have its provisional size and background.
             // Keep it invisible until WPF has rendered and positioned the real panel.
@@ -624,6 +659,7 @@ namespace GraphiteCompanion.Controls
             Width = limits.Width;MaxHeight=limits.Height;
             ApplyNativeOpacity();
             Show();
+            AcquirePointer();
             UpdateLayout();
             PositionOverlay();
             // Also handles a reused window after Hide when ContentRendered is not raised again.
@@ -775,7 +811,13 @@ namespace GraphiteCompanion.Controls
             }
             if (msg == 0x007D && w.ToInt64() == -20 && !applyingOpacity && (firstPresentationPending || layout.Opacity < .999))
                 QueueNativeOpacity(); // WM_STYLECHANGED: reconcile alpha after native/WPF style transactions.
-            if (msg == 0x0021 && !IsLayoutEditing) // WM_MOUSEACTIVATE
+            // Eat the native message before WPF routes it to buttons, sliders or voice presets.
+            if ((msg is 0x0201 or 0x0203 or 0x0204 or 0x0206 or 0x0207 or 0x0209 or 0x020A or 0x020B or 0x020D or 0x020E) && BlockPointerPress(msg, l))
+            {
+                handled = true;
+                return IntPtr.Zero;
+            }
+            if (msg == 0x0021 && !interactivePointer && !IsLayoutEditing) // WM_MOUSEACTIVATE
             {
                 handled = true;
                 return new IntPtr(3); // MA_NOACTIVATE
@@ -806,8 +848,9 @@ namespace GraphiteCompanion.Controls
         {
             loading = true;
             var s = main.GetQuickState();
-            title.Text = s.Preset;
-            subtitle.Text = s.Device;
+            title.Text = "SoundShot";title.FontSize=19;title.FontWeight=FontWeights.Bold;
+            title.ToolTip=s.Preset;
+            subtitle.Text = s.Preset;
             for (int i = 0; i < modes.Length; i++)
             {
                 modes[i].IsChecked = s.Mode.HasValue && (int)s.Mode.Value == i;
@@ -829,12 +872,19 @@ namespace GraphiteCompanion.Controls
             micButton.ToolTip = (s.MicMuted ? "Нажмите, чтобы включить микрофон" : "Нажмите, чтобы выключить микрофон") + " · " + main.HotkeyLabel("mic");
             voiceCard.Update(main.GetOverlayVoice());
 
-            replayButton.Content = Labeled("", main.ReplayActive ? "Повтор" : "Повтор выкл.", main.HotkeyLabel("replay"), vertical: true);
-            replayButton.IsEnabled = main.ReplayActive;
+            var save = new StackPanel();
+            if (replayContext.Parent is Panel old) old.Children.Remove(replayContext);
+            save.Children.Add(new TextBlock{Text="Сохранить откат",TextAlignment=TextAlignment.Center,FontSize=14,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
+            save.Children.Add(replayContext);
+            save.Children.Add(new TextBlock{Text=main.HotkeyLabel("replay"),TextAlignment=TextAlignment.Center,FontSize=11});
+            replayButton.Content=save;
+            UpdateReplay(main.ReplayActive,main.ReplaySummary());
             recordButton.Content = Labeled(main.RecordingActive ? "" : "", main.RecordingActive ? "Стоп" : "Запись", main.HotkeyLabel("record"), vertical: true);
+            if (recordButton.Content is StackPanel recordLabel && recordLabel.Children[0] is TextBlock recordIcon)
+                recordIcon.Foreground = new SolidColorBrush(Color.FromRgb(247,92,113));
             regionButton.Content = Labeled("\uE7A7", "Область", main.HotkeyLabel("shot.region"), vertical: true);
             shotButton.Content = Labeled("", "Снимок", main.HotkeyLabel("shot"), vertical: true);
-            footer.Text = $"Esc, {main.OverlayKeyText()} или клик снаружи — закрыть";
+            footer.Text = waitingForAim ? "Сдвиньте курсор с исходной точки, чтобы выбрать действие. Esc — закрыть" : $"Esc, {main.OverlayKeyText()} или клик снаружи — закрыть";
             RefreshCustom();
             loading = false;
             RefreshOutputs();
@@ -892,7 +942,7 @@ namespace GraphiteCompanion.Controls
             chevron.Opacity = list.Count > 1 ? 1 : 0.35;
             Grid.SetColumn(chevron, 2);
             row.Children.Add(chevron);
-            outputButton.Content = row;
+            outputButton.FontSize=19;outputButton.Background=Brushes.Transparent;outputButton.BorderThickness=new Thickness(0);outputButton.Content = row;
             outputButton.ToolTip = list.Count > 1 ? "Нажмите, чтобы выбрать другое устройство" : "Других устройств вывода нет";
             outputButton.IsEnabled = list.Count > 1;
 
@@ -936,8 +986,16 @@ namespace GraphiteCompanion.Controls
         private static bool IsHeadphones(AudioDeviceInfo? d) =>
             d != null && (d.HasCmEq || d.Name.Contains("Наушники", StringComparison.OrdinalIgnoreCase));
 
+        internal void UpdateReplay(bool enabled, string summary)
+        {
+            replayButton.IsEnabled=enabled;
+            replayContext.Text=summary;
+            System.Windows.Automation.AutomationProperties.SetName(replayButton,"Сохранить откат · "+summary);
+        }
+
         private void RefreshApps()
         {
+            if (apps.IsMouseCaptureWithin) return;
             apps.Children.Clear();
             string? deviceId = main.CurrentDeviceId;
             List<AppVolumeInfo> list = new();
@@ -952,35 +1010,7 @@ namespace GraphiteCompanion.Controls
                 apps.Children.Add(empty);
                 return;
             }
-            foreach (var app in list)
-            {
-                var g = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-                g.ColumnDefinitions.Add(new ColumnDefinition());
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-                g.Children.Add(AppIcons.Tile(app.IconPath, app.IsSystemSounds));
-                var names = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                names.Children.Add(new TextBlock { Text = app.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = app.Title });
-                Grid.SetColumn(names, 1);
-                g.Children.Add(names);
-                var sl = new Slider { Value = app.Volume, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
-                sl.SetResourceReference(StyleProperty, "VolumeSlider");
-                Grid.SetColumn(sl, 2);
-                g.Children.Add(sl);
-                var val = new TextBlock { Text = $"{app.Volume}%", TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(val, 3);
-                g.Children.Add(val);
-                string process = app.Process;
-                bool system = app.IsSystemSounds;
-                sl.ValueChanged += (_, e) =>
-                {
-                    int v = (int)Math.Round(e.NewValue);
-                    val.Text = $"{v}%";
-                    main.SetAppVolume(process, v, remember: !system);
-                };
-                apps.Children.Add(g);
-            }
+            main.DrawMixer(apps, deviceId, list, home:true, compact:true);
         }
     }
 }

@@ -10,6 +10,7 @@ internal sealed class HardwareSampler : IDisposable
 {
     private readonly Computer computer=new(){IsCpuEnabled=true,IsGpuEnabled=true,IsMemoryEnabled=true,IsStorageEnabled=true,IsNetworkEnabled=true,IsMotherboardEnabled=true,IsBatteryEnabled=true};
     private readonly FrameMetrics frames=new();
+    private readonly FrameTarget frameTarget=new();
     private bool opened;
     private string fault="";
     private ulong idle,kernel,user;
@@ -40,12 +41,35 @@ internal sealed class HardwareSampler : IDisposable
         var gpu=opened?computer.Hardware.FirstOrDefault(h=>h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel):null;
         var gpuLoad=gpu?.Sensors.FirstOrDefault(s=>s.SensorType==SensorType.Load&&(s.Name.Contains("Core",StringComparison.OrdinalIgnoreCase)||s.Name.Equals("D3D 3D",StringComparison.OrdinalIgnoreCase)));
         Add("system/gpu/load",gpu==null?"GPU":"GPU · "+gpu.Name,"GPU · загрузка основного ядра","%",gpuLoad?.Value);
-        double? rtssRate=null,rtssTime=null;bool rtss=request.Frames&&RtssOutput.ReadFrames(request.ProcessId,request.ProcessStartedTicks,out rtssRate,out rtssTime);
-        (double? Fps,double? Time,double? Low) fps;
-        if(rtss){frames.Configure(false,0);fps=(rtssRate,rtssTime,null);}
-        else{frames.Configure(request.Frames,request.ProcessId,request.ProcessStartedTicks);fps=frames.Read();}
-        Add("frames/fps","Игра","FPS","кадр/с",fps.Fps);Add("frames/time","Игра","Время кадра","мс",fps.Time);Add("frames/low","Игра","1% low · последние 10 секунд","кадр/с",fps.Low);
-        string note="Данные обновляются. "+(rtss?"FPS через RTSS · 1% low доступен при измерении через PresentMon":frames.Status);
+        var target = frameTarget.Resolve(request);
+        int dwm = request.Frames ? frameTarget.DesktopPid() : 0;
+        bool desktop = dwm > 0 && target.Pid == dwm;
+        frames.Configure(request.Frames, target, frameTarget.Family(target), dwm);
+        var fps = frames.Read(desktop);
+        bool rtss = false;
+        if (request.Frames && !desktop && fps.Fps == null && target.Pid > 0
+            && RtssOutput.ReadFrames(target.Pid, target.Start, out var rate, out var time))
+        {
+            fps = (rate, time, null);
+            rtss = true;
+        }
+        // Some foreground windows use GDI, video overlays or a separate renderer.
+        // Where no frames can be attributed to a window, only a labelled compositor
+        // measurement may be displayed. A pinned process always keeps its own reading.
+        if (request.Frames && request.ProcessId == 0 && !desktop && !target.Fullscreen && fps.Fps == null)
+        {
+            var composed = frames.Read(true);
+            if (composed.Fps != null) { fps = composed; desktop = true; }
+        }
+        string group = desktop ? "Рабочий стол (DWM)" : "Приложение · " + target.Name;
+        Add("frames/fps",group,"FPS","кадр/с",fps.Fps);
+        Add("frames/time",group,"Время кадра","мс",fps.Time);
+        Add("frames/low",group,"1% low · последние 10 секунд","кадр/с",fps.Low);
+        string source = desktop ? "композиция рабочего стола" : target.Name;
+        string note = "Данные обновляются. " + (rtss ? "FPS через RTSS · " + source :
+            fps.Fps != null ? "FPS · показанные кадры · " + source :
+            request.Frames && request.ProcessId > 0 && target.Pid == 0 ? FrameMetrics.ClosedMessage : frames.Status);
+
         if(errors.Count>0)note+=" · "+string.Join("; ",errors.Take(3));
         return new(DateTime.UtcNow,values.Take(4096).ToList(),note);
     }

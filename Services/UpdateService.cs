@@ -115,7 +115,9 @@ namespace GraphiteCompanion.Services
             string script = Path.Combine(dir, "update.ps1");
             string Q(string s) => "'" + s.Replace("'", "''") + "'";
             File.WriteAllText(script,
-                $"Wait-Process -Id {Environment.ProcessId} -Timeout 30 -ErrorAction SilentlyContinue\n" +
+                "$ErrorActionPreference = 'Stop'\n" +
+                $"$app = Get-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue\n" +
+                "if ($app) { $app.WaitForExit() }\n" +
                 "Start-Sleep -Milliseconds 300\n" +
                 $"Copy-Item -LiteralPath {Q(newExe)} -Destination {Q(target)} -Force\n" +
                 $"Start-Process -FilePath {Q(target)}\n",

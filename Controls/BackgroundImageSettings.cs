@@ -13,9 +13,11 @@ public static class PictureLoader
     public const string Filter="Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.webp";
     public static BitmapImage Load(string path,int maxSide=1024)
     {
-        using var stream=File.OpenRead(path);
+        using var stream=StudioArt.Open(path);
         var decoder=BitmapDecoder.Create(stream,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
-        var frame=decoder.Frames[0];bool wide=frame.PixelWidth>=frame.PixelHeight;
+        var frame=decoder.Frames[0];
+        if(frame.PixelWidth<1||frame.PixelHeight<1||(long)frame.PixelWidth*frame.PixelHeight>100_000_000)throw new IOException("Слишком большое изображение");
+        bool wide=frame.PixelWidth>=frame.PixelHeight;
         int longest=Math.Max(frame.PixelWidth,frame.PixelHeight);stream.Position=0;
         var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;
         if(longest>maxSide){if(wide)image.DecodePixelWidth=maxSide;else image.DecodePixelHeight=maxSide;}
@@ -33,7 +35,7 @@ public sealed class BackgroundPicture : Border
         Opacity=double.IsFinite(opacity)?Math.Clamp(opacity,0,1):.35;
         if(loadedPath==path)return;loadedPath=path;Background=null;
         if(string.IsNullOrEmpty(path))return;
-        try{Background=new ImageBrush(PictureLoader.Load(path,2560)){Stretch=Stretch.UniformToFill};}
+        try{Background=new ImageBrush(PictureLoader.Load(path,3840)){Stretch=Stretch.UniformToFill};}
         catch(Exception){/* Missing pictures fall back to the chosen background colour. */}
     }
 }
@@ -60,14 +62,14 @@ public sealed class BackgroundImageSettings : StackPanel
     }
     public void Refresh()
     {
-        syncing=true;var path=readPath()??"";name.Text=path.Length==0?"Картинка не выбрана":File.Exists(path)?Path.GetFileName(path):"Файл недоступен — выберите другую картинку";
+        syncing=true;var path=readPath()??"";name.Text=path.Length==0?"Картинка не выбрана":StudioArt.Name(path)??(File.Exists(path)?Path.GetFileName(path):"Файл недоступен — выберите другую картинку");
         remove.IsEnabled=transparency.IsEnabled=path.Length>0;transparency.Value=(1-Math.Clamp(readOpacity(),0,1))*100;value.Text=$"{transparency.Value:0}%";syncing=false;
     }
     private void Choose()
     {
         var picker=new OpenFileDialog{Title="Картинка на фоне",Filter=PictureLoader.Filter,CheckFileExists=true};
         if(picker.ShowDialog(Window.GetWindow(this))!=true)return;
-        try{PictureLoader.Load(picker.FileName,2560);apply(picker.FileName,readOpacity());Refresh();}
+        try{var path=StudioArt.Import(picker.FileName);apply(path,readOpacity());Refresh();}
         catch(Exception){name.Text="Не удалось прочитать картинку. Выберите другой файл.";}
     }
 }

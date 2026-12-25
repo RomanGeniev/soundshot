@@ -4,7 +4,14 @@ namespace GraphiteCompanion;
 
 public partial class MainWindow
 {
-    public OverlayLayout GetOverlayLayout() => (settings?.Overlay ?? new OverlayLayout()).Copy().Normalize();
+    internal string DefaultOverlayImage=>Controls.StudioArt.Styles[settings.Theme=="Light"?3:0].Path;
+    public void OpenStudioGallery(){ShowFromTray();GoTo("Gallery");}
+    public OverlayLayout GetOverlayLayout()
+    {
+        var current=(settings?.Overlay??new OverlayLayout()).Copy().Normalize();
+        current.UpgradeStudio();
+        return current;
+    }
     public void SaveOverlayLayout(OverlayLayout layout)
     {
         if (settings == null) return;

@@ -62,7 +62,7 @@ namespace GraphiteCompanion.Services
                 if (!item.Video) return await Task.Run(() =>
                 {
                     using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    return Decode(stream);
+                    return Decode(stream,Math.Clamp(width,320,1920));
                 }, token);
                 if (!FfmpegInstaller.Installed) return null;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -97,7 +97,11 @@ namespace GraphiteCompanion.Services
         private static BitmapSource Decode(Stream stream, int width = 320)
         {
             var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = width; bitmap.StreamSource = stream; bitmap.EndInit(); bitmap.Freeze(); return bitmap;
+            var frame=BitmapDecoder.Create(stream,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None).Frames[0];
+            if(frame.PixelWidth<=0||frame.PixelHeight<=0||(long)frame.PixelWidth*frame.PixelHeight>100_000_000)throw new IOException("Слишком большое изображение");
+            if(frame.PixelWidth>=frame.PixelHeight)bitmap.DecodePixelWidth=Math.Min(frame.PixelWidth,width);
+            else bitmap.DecodePixelHeight=Math.Min(frame.PixelHeight,width);
+            stream.Position=0;bitmap.StreamSource = stream; bitmap.EndInit(); bitmap.Freeze(); return bitmap;
         }
 
         public static string SaveRegionPng(BitmapSource image, string folder, DateTime timestamp)

@@ -14,16 +14,20 @@
     <Description>SoundShot</Description>
     <RootNamespace>GraphiteCompanion</RootNamespace>
     <Product>SoundShot</Product>
-    <Version>2.2.49</Version>
+    <Version>2.4.3</Version>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- WPF owns startup. WinForms is referenced for tray/display interop only.
+         Windows must apply PerMonitorV2 before WPF creates its first HWND. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
     <!-- small tray app: no background GC thread, give memory back eagerly -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ServerGarbageCollector>false</ServerGarbageCollector>
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\Wallpapers\*.png" />
     <EmbeddedResource Include="Assets\Monitoring\PresentMon.exe" LogicalName="SoundShot.PresentMon" />
     <EmbeddedResource Include="Licenses\*.txt" />
     <PackageReference Include="NAudio" Version="2.2.1" />

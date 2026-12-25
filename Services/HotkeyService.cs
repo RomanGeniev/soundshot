@@ -63,8 +63,11 @@ namespace GraphiteCompanion.Services
         }
 
         /// <summary>Unregisters everything (used while a key is being recorded in the settings window).</summary>
+        public Action? HdrShortcut { get; set; }
+
         public void Clear()
         {
+            HdrShortcut = null;
             releaseTimer.Stop();
             foreach (int id in active.ToArray()) Release(id);
             holds.Clear();

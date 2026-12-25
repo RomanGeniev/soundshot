@@ -1,4 +1,7 @@
-<Window x:Class="GraphiteCompanion.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="clr-namespace:GraphiteCompanion.Controls" Title="SoundShot" Width="1180" Height="820" MinWidth="1060" MinHeight="720" WindowStartupLocation="CenterScreen" Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13">
+<Window x:Class="GraphiteCompanion.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="clr-namespace:GraphiteCompanion.Controls" Title="SoundShot" Width="1260" Height="874" MinWidth="760" MinHeight="530" WindowStartupLocation="CenterScreen" Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="62" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style TargetType="Expander">
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
@@ -44,48 +47,19 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="EqStateSwitch" TargetType="CheckBox" BasedOn="{StaticResource Switch}">
+      <Setter Property="Content" Value="Выключен"/>
+      <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Content" Value="Включён"/></Trigger></Style.Triggers>
+    </Style>
     <Style x:Key="SidebarNav" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Margin" Value="0,3" />
+      <Setter Property="Margin" Value="2,1" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Surface" Background="Transparent" CornerRadius="10" Padding="14,13" BorderThickness="1" BorderBrush="Transparent">
-              <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource GhostHoverBrush}" />
-                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource SelectedBrush}" />
-                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="CompactCard" TargetType="Border" BasedOn="{StaticResource Card}">
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Padding" Value="14" />
-      <Setter Property="Margin" Value="0,0,0,10" />
-    </Style>
-    <Style x:Key="NavigationTab" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="MinHeight" Value="40" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Surface" Background="Transparent" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Padding="8,10">
+            <Border x:Name="Surface" Background="Transparent" CornerRadius="15" Padding="2,8" BorderThickness="1" BorderBrush="Transparent">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
@@ -106,149 +80,349 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="SidebarKeyboardFocus" TargetType="Control">
+    <Style x:Key="CompactCard" TargetType="Border" BasedOn="{StaticResource Card}">
+      <Setter Property="CornerRadius" Value="19" />
+      <Setter Property="Padding" Value="18" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style x:Key="StudioTile" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="22"/>
+    </Style>
+    <Style x:Key="StudioLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style x:Key="StudioHeading" BasedOn="{StaticResource StudioLabel}" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontSize" Value="17"/>
+    </Style>
+    <Style x:Key="StudioKey" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource InsetBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Padding" Value="9,3"/><Setter Property="TextElement.Foreground" Value="{DynamicResource SubTextBrush}"/><Setter Property="TextElement.FontSize" Value="12"/><Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="StudioIcon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource IconFont}"/><Setter Property="FontSize" Value="18"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="Margin" Value="0,0,12,0"/><Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="StudioArrow" BasedOn="{StaticResource StudioIcon}" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="15"/><Setter Property="DockPanel.Dock" Value="Right"/><Setter Property="Margin" Value="0"/><Setter Property="Foreground" Value="{DynamicResource SubTextBrush}"/>
+    </Style>
+    <Style x:Key="StudioKeyboardFocus" TargetType="Control">
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Control">
-            <Border Width="24" Height="48" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            <Border Margin="-2" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}" IsHitTestVisible="False"/>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="SidebarRail" TargetType="Button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{StaticResource SidebarKeyboardFocus}" />
-      <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="{DynamicResource SubTextBrush}" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="SnapsToDevicePixels" Value="True" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Grid Background="{TemplateBinding Background}">
-              <Border x:Name="Rail" Width="1" HorizontalAlignment="Center" Background="{DynamicResource CardBorderBrush}" />
-              <Border x:Name="Grip" Width="24" Height="48" CornerRadius="12" VerticalAlignment="Center" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Grip" Property="Background" Value="{DynamicResource GhostHoverBrush}" />
-                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Grip" Property="Background" Value="{DynamicResource GhostPressedBrush}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
+    <Style x:Key="StudioLink" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource StudioKeyboardFocus}"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="Base" CornerRadius="12" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+          <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Base" Property="Opacity" Value=".78"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Base" Property="Opacity" Value=".62"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Base" Property="Opacity" Value=".52"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style x:Key="StudioButton" BasedOn="{StaticResource StudioLink}" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource InsetBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger></Style.Triggers>
+    </Style>
+    <Style x:Key="StudioPrimary" BasedOn="{StaticResource StudioButton}" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource AccentSolidTextBrush}"/><Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="Padding" Value="6,0"/>
+    </Style>
+    <Style x:Key="FrameAction" BasedOn="{StaticResource StudioLink}" TargetType="Button">
+      <Setter Property="Width" Value="43"/><Setter Property="Height" Value="36"/>
+      <Setter Property="FontFamily" Value="{StaticResource IconFont}"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+      <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource GhostHoverBrush}"/></Trigger></Style.Triggers>
+    </Style>
+    <Style TargetType="ComboBox" BasedOn="{StaticResource LayoutCombo}">
+      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="Cursor" Value="Hand"/>
     </Style>
   </Window.Resources>
-  <Grid>
+  <Grid Background="{DynamicResource BgBrush}">
   <controls:BackgroundPicture x:Name="AppBackgroundPicture" />
-  <Grid Margin="12" Background="Transparent">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="Auto" />
-      <ColumnDefinition Width="24" />
-      <ColumnDefinition Width="*" />
-    </Grid.ColumnDefinitions>
-    <Border Background="{DynamicResource CardBrush}" CornerRadius="18" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
-      <DockPanel x:Name="SidebarHost" Width="208" ClipToBounds="True" Margin="8,14">
-        <Border x:Name="BrandSlot" DockPanel.Dock="Top">
-          <Border x:Name="SidebarHeader" Height="56" Padding="8,0" Margin="0">
-            <Grid ClipToBounds="True">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Border x:Name="BrandLogo" Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentGradient}">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource AccentTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-              <StackPanel Grid.Column="1" Margin="11,0,8,0" VerticalAlignment="Center">
-                <TextBlock Text="SoundShot" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="BrandSubtitle" Text="Наушники IO" FontSize="11" Foreground="{DynamicResource SubTextBrush}" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-            </Grid>
+  <Border IsHitTestVisible="False" Background="{DynamicResource BgBrush}" Opacity="0.22"/>
+  <Border x:Name="StageInset">
+  <Grid x:Name="Stage" Margin="24,0,24,16">
+    <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid x:Name="Caption">
+      <Border Margin="-24,0,-24,-108" Background="{DynamicResource BgBrush}" Opacity=".88" IsHitTestVisible="False">
+        <Border.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="Black" Offset=".48"/><GradientStop Color="Transparent" Offset="1"/></LinearGradientBrush></Border.OpacityMask>
+      </Border>
+      <Button WindowChrome.IsHitTestVisibleInChrome="True" x:Name="BrandHome" Height="46" Style="{StaticResource StudioLink}" Click="OpenOverview" AutomationProperties.Name="Обзор SoundShot" HorizontalAlignment="Left" ToolTip="На главную">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource AccentGradient}">
+            <Path Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 1,10 L 1,16 M 6,6 L 6,20 M 11,1 L 11,25 M 16,7 L 16,19 M 21,4 L 21,22 M 26,9 L 26,17"/>
           </Border>
-        </Border>
-        <Border DockPanel.Dock="Bottom" Margin="8,16,8,0" Padding="12" CornerRadius="10" Background="{DynamicResource InsetBrush}">
-          <TextBlock x:Name="NavigationHint" Text="Ваш звук. Ваши моменты." Foreground="{DynamicResource SubTextBrush}" FontSize="11" TextWrapping="NoWrap" Height="16" />
-        </Border>
-        <ScrollViewer x:Name="SidebarScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel x:Name="SidebarNavigation" Margin="0,12,0,0">
-            <TextBlock Text="ОСНОВНОЕ" Foreground="{DynamicResource SubTextBrush}" FontSize="10" FontWeight="SemiBold" Margin="14,18,0,8" />
+          <TextBlock Text="SoundShot" FontSize="21" FontWeight="Bold" Margin="11,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="BrandSubtitle" Visibility="Collapsed"/>
+          <TextBlock Text="{Binding Text,ElementName=PageTitle,StringFormat={}  /  {0}}" TextTrimming="CharacterEllipsis" MaxWidth="140" x:Name="OverviewBack" Visibility="Collapsed" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" FontSize="14"/>
+        </StackPanel>
+      </Button>
+      <Button WindowChrome.IsHitTestVisibleInChrome="True" x:Name="FindAction" Width="314" Margin="-85,0,0,0" Height="40" Click="OpenSearch" HorizontalAlignment="Center" Style="{StaticResource StudioButton}" AutomationProperties.Name="Найти действие">
+        <DockPanel Width="274">
+          <Border DockPanel.Dock="Right" Style="{StaticResource StudioKey}"><TextBlock Text="Ctrl + K"/></Border>
+          <TextBlock Text="&#xE721;" Style="{StaticResource StudioArrow}" DockPanel.Dock="Left" Margin="0,0,12,0"/>
+          <TextBlock Text="Найти действие" VerticalAlignment="Center" Foreground="{DynamicResource SubTextBrush}"/>
+        </DockPanel>
+      </Button>
+      <StackPanel Orientation="Horizontal" Height="40" WindowChrome.IsHitTestVisibleInChrome="True" HorizontalAlignment="Right">
+        <Button x:Name="HeaderRecord" Click="HomePage_Click" Tag="Record" Style="{StaticResource StudioLink}" ToolTip="Состояние и настройки отката" Margin="0,0,11,0"><TextBlock x:Name="NavigationHint" MaxWidth="154" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubTextBrush}"/></Button>
+        <Button x:Name="HeaderEdit" Style="{StaticResource StudioLink}" FontFamily="{StaticResource IconFont}" FontSize="17" Width="41" HorizontalContentAlignment="Center" Height="40" Content="&#xE70F;" ToolTip="Настроить меню" Click="Menu_Click" AutomationProperties.Name="Настроить меню"/>
+        <Button x:Name="HeaderSettings" Style="{StaticResource StudioLink}" FontFamily="{StaticResource IconFont}" FontSize="18" Width="41" HorizontalContentAlignment="Center" Height="40" Content="&#xE713;" ToolTip="Настройки" Click="HomePage_Click" Tag="Settings" AutomationProperties.Name="Настройки"/>
+        <Border Background="{DynamicResource CardBorderBrush}" Margin="9,9,10,9" Width="1"/>
+        <Button Style="{StaticResource FrameAction}" ToolTip="Свернуть" AutomationProperties.Name="Свернуть" Content="&#xE921;" Click="FrameMinimize"/>
+        <Button Style="{StaticResource FrameAction}" x:Name="FrameZoom" ToolTip="Развернуть" AutomationProperties.Name="Развернуть" Content="&#xE922;" Click="FrameToggle"/>
+        <Button Style="{StaticResource FrameAction}" ToolTip="Закрыть окно" AutomationProperties.Name="Закрыть окно" Content="&#xE8BB;" Click="FrameClose"/>
+      </StackPanel>
+    </Grid>
+    <Grid Grid.Row="1" Grid.RowSpan="2" MaxHeight="1160" x:Name="StudioSurface">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border Grid.Row="1" MaxWidth="1420" x:Name="SidebarHost" Background="{DynamicResource MenuBrush}" CornerRadius="22" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" Margin="0,16,0,0" Padding="12,7">
+      <DockPanel>
+        <Button x:Name="SidebarToggle" DockPanel.Dock="Right" Style="{StaticResource StudioLink}" FontFamily="{StaticResource IconFont}" FontSize="14" Width="31" HorizontalContentAlignment="Center" Click="SidebarToggle_Click"/>
+        <Button x:Name="HomeBack" DockPanel.Dock="Left" Style="{StaticResource StudioLink}" Width="60" Margin="0,0,8,0" Click="OpenOverview" ToolTip="Обзор" AutomationProperties.Name="Обзор"><TextBlock Text="&#xE80F;" FontFamily="{StaticResource IconFont}" FontSize="19" HorizontalAlignment="Center"/></Button>
+        <ScrollViewer x:Name="SidebarScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+          <UniformGrid x:Name="SidebarNavigation" Rows="1">
             <RadioButton x:Name="TabEq" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Eq" Checked="Tab_Checked" ToolTip="Звук">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Звук" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Звук" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="TabMic" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Mic" Checked="Tab_Checked" ToolTip="Микрофон">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Микрофон" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Микрофон" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="TabMonitoring" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Monitoring" Checked="Tab_Checked" ToolTip="Мониторинг компьютера">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE9D9;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Мониторинг" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="&#xE9D9;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Мониторинг" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="TabRecord" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Record" Checked="Tab_Checked" ToolTip="Запись экрана">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Запись экрана" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Запись экрана" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="TabGallery" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Gallery" Checked="Tab_Checked" ToolTip="Галерея записей и снимков">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xEB9F;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Галерея" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="&#xEB9F;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Галерея" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
-            <TextBlock Text="ИНСТРУМЕНТЫ" Foreground="{DynamicResource SubTextBrush}" FontSize="10" FontWeight="SemiBold" Margin="14,18,0,8" />
+
             <RadioButton x:Name="TabAutoClicker" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="AutoClicker" Checked="Tab_Checked" ToolTip="Автокликер">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE962;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Автокликер" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="&#xE962;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Автокликер" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
 
             <RadioButton x:Name="TabEffects" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Effects" Checked="Tab_Checked" ToolTip="Эффекты">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="16" Width="24" />
-                <TextBlock Text="Эффекты" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" FontSize="20" TextAlignment="Center" />
+                <TextBlock Text="Эффекты" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
             <RadioButton x:Name="TabSettings" GroupName="Tab" Style="{StaticResource SidebarNav}" Tag="Settings" Checked="Tab_Checked" ToolTip="Настройки">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="16" Width="24" VerticalAlignment="Center" />
-                <TextBlock Text="Настройки" Margin="10,0,0,0" />
+              <StackPanel Orientation="Vertical">
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="20" TextAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Text="Настройки" Margin="0,6,0,0" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </RadioButton>
-          </StackPanel>
+
+          </UniformGrid>
         </ScrollViewer>
       </DockPanel>
     </Border>
-    <Button x:Name="SidebarToggle" Grid.Column="1" Style="{StaticResource SidebarRail}" Click="SidebarToggle_Click" Content="" ToolTip="Свернуть навигацию" />
-    <Grid Grid.Column="2" Margin="8,8,8,0">
+    <controls:StudioViewport x:Name="PageViewport" Grid.Row="0" MaxWidth="1420" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+    <Grid x:Name="PageStage">
+    <Grid x:Name="HomePage" Visibility="Collapsed">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="58"/>
+        <RowDefinition Height="2.25*" MinHeight="263"/>
+        <RowDefinition Height="14"/>
+        <RowDefinition Height="*" MinHeight="112"/>
+        <RowDefinition Height="12"/>
+        <RowDefinition Height="88"/>
+      </Grid.RowDefinitions>
+      <TextBlock Text="Обзор" FontWeight="SemiBold" FontSize="30" VerticalAlignment="Center"/>
+      <Button HorizontalAlignment="Right" Style="{StaticResource StudioButton}" Click="OpenStyles" ToolTip="Фото, темы и цвет кнопок">
+        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" Style="{StaticResource StudioIcon}"/><TextBlock Text="Оформление"/></StackPanel>
+      </Button>
+      <Grid x:Name="HomePrimary" Grid.Row="1">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource StudioTile}" Background="{DynamicResource StudioOutputBrush}" Padding="20,15">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="1.25*"/><RowDefinition Height="47"/><RowDefinition/><RowDefinition Height="63"/></Grid.RowDefinitions>
+            <DockPanel>
+              <Button Style="{StaticResource StudioLink}" DockPanel.Dock="Right" Click="HomePage_Click" Tag="Eq" Padding="6,3">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9E9;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Эквалайзер"/></StackPanel>
+              </Button>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F6;" Style="{StaticResource StudioIcon}"/><TextBlock Text="АУДИОВЫХОД" Style="{StaticResource StudioLabel}"/></StackPanel>
+            </DockPanel>
+            <Button Grid.Row="1" Style="{StaticResource StudioLink}" Tag="Eq" Click="HomePage_Click" ToolTip="Выбрать устройство и настроить звук">
+              <StackPanel>
+                <TextBlock x:Name="HomeDevice" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="HomeConnection" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubTextBrush}"/>
+              </StackPanel>
+            </Button>
+            <Border Grid.Row="2" CornerRadius="12" Background="{DynamicResource InsetBrush}" Padding="4" VerticalAlignment="Center">
+              <UniformGrid Columns="3">
+                <RadioButton x:Name="HomeGames" Style="{StaticResource Segment}" Content="Игры" Tag="Games" Click="HomeMode_Click"/>
+                <RadioButton x:Name="HomeMusic" Style="{StaticResource Segment}" Content="Музыка" Tag="Music" Click="HomeMode_Click"/>
+                <RadioButton x:Name="HomeMovies" Style="{StaticResource Segment}" Content="Фильмы" Tag="Movies" Click="HomeMode_Click"/>
+              </UniformGrid>
+            </Border>
+            <DockPanel Grid.Row="3">
+              <Button x:Name="HomeMute" Style="{StaticResource StudioLink}" FontFamily="{StaticResource IconFont}" FontSize="20" Content="&#xE995;" Click="HomeMute_Click" Padding="5,6"/>
+              <TextBlock x:Name="HomeVolume" Text="—" DockPanel.Dock="Right" FontSize="18" FontWeight="SemiBold" Width="55" TextAlignment="Right" VerticalAlignment="Center"/>
+              <Slider x:Name="HomeLevel" Style="{StaticResource VolumeSlider}" IsSnapToTickEnabled="True" Margin="10,0" VerticalAlignment="Center" AutomationProperties.Name="Громкость устройства вывода" ValueChanged="HomeVolume_Changed"/>
+            </DockPanel>
+            <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="0,9,0,0">
+              <DockPanel>
+                <Button Style="{StaticResource StudioLink}" Click="HomePage_Click" Tag="Mic" ToolTip="Настроить микрофон" Width="128">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE720;" Style="{StaticResource StudioIcon}"/><TextBlock Text="Микрофон" FontSize="15" FontWeight="SemiBold"/></StackPanel>
+                </Button>
+                <CheckBox x:Name="HomeMic" DockPanel.Dock="Right" Style="{StaticResource Switch}" Width="48" HorizontalAlignment="Right" VerticalAlignment="Center" Click="HomeMic_Click"/>
+                <TextBlock DockPanel.Dock="Right" x:Name="HomeMicValue" VerticalAlignment="Center" Margin="6,0,8,0" Foreground="{DynamicResource SubTextBrush}"/>
+                <controls:StudioMeter x:Name="HomeMicBar" Height="15" Margin="6,0"/>
+              </DockPanel>
+            </Border>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource StudioTile}" Grid.Column="2" Padding="20,15,12,12">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Height="32" Margin="0,0,6,9">
+              <Button DockPanel.Dock="Right" Style="{StaticResource StudioLink}" Padding="8,4" Click="RefreshHomeApps_Click" Content="&#xE72C;" FontSize="16" FontFamily="{StaticResource IconFont}" AutomationProperties.Name="Обновить список программ" ToolTip="Обновить список программ"/>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8D6;" Style="{StaticResource StudioIcon}"/><TextBlock Text="ГРОМКОСТЬ ПРОГРАММ" Style="{StaticResource StudioLabel}"/></StackPanel>
+            </DockPanel>
+            <Grid>
+              <TextBlock x:Name="HomeEmpty" Margin="6" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextBrush}" Text="Здесь появятся приложения, в которых играет звук."/>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="HomeApps"/></ScrollViewer>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </Grid>
+      <Border x:Name="HomeCapture" Grid.Row="5" Style="{StaticResource StudioTile}" Background="{DynamicResource StudioCaptureBrush}" Padding="18,9">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button Style="{StaticResource StudioLink}" Tag="Record" Click="HomePage_Click" ToolTip="Параметры записи и повтора">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource StudioIcon}"/><TextBlock Text="ОТКАТ" Style="{StaticResource StudioLabel}"/><TextBlock x:Name="HomeTime" FontSize="24" FontWeight="SemiBold" Margin="10,0,0,0" Text="00:00"/></StackPanel>
+              <TextBlock x:Name="HomeBufferStatus" FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource SubTextBrush}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Style="{StaticResource StudioLink}" Margin="4,0,14,0" Tag="Record" Click="HomePage_Click" ToolTip="Настроить экраны">
+            <StackPanel>
+              <TextBlock x:Name="HomeScreen" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="HomeQuality" FontSize="12" Margin="0,2,0,7" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubTextBrush}"/>
+              <controls:StudioMeter x:Name="HomeProgress" Height="8"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="2" x:Name="HomeSave" Click="SaveReplay_Click" Style="{StaticResource StudioPrimary}" Height="61">
+            <StackPanel>
+              <TextBlock x:Name="HomeSaveTitle" HorizontalAlignment="Center" Text="Сохранить откат"/>
+              <TextBlock x:Name="HomeReplayKey" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="Normal" Margin="0,1,0,0" FontSize="12"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="HomeRecord" Grid.Column="3" Style="{StaticResource StudioButton}" Height="61" Padding="6,0" MinWidth="100" Margin="10,0" Click="HomeRecord_Click">
+            <StackPanel><TextBlock Text="&#xE7C8;" FontFamily="{StaticResource IconFont}" FontSize="17" HorizontalAlignment="Center" Foreground="{DynamicResource WarnBrush}"/><TextBlock x:Name="HomeRecordTitle" Text="Запись" Margin="0,3,0,0"/></StackPanel>
+          </Button>
+          <Button x:Name="HomeShot" Grid.Column="4" Style="{StaticResource StudioButton}" Height="61" Padding="10,0" AutomationProperties.Name="Скриншот" Click="HomeShot_Click">
+            <StackPanel><TextBlock Text="&#xE722;" HorizontalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="17"/><TextBlock Text="Снимок" Margin="0,3,0,0"/></StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+      <UniformGrid x:Name="HomeSecondary" Grid.Row="3" Columns="2" Margin="-8,0">
+        <Border Style="{StaticResource StudioTile}" Margin="8,0" Padding="21,8">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition/><RowDefinition Height="30"/></Grid.RowDefinitions>
+            <Button Tag="AutoClicker" Click="HomePage_Click" Style="{StaticResource StudioLink}"><DockPanel><TextBlock Text="&#xE8A7;" Style="{StaticResource StudioArrow}"/><TextBlock Text="&#xE962;" Style="{StaticResource StudioIcon}"/><TextBlock x:Name="HomeToolTitle" Text="Автозажим" Style="{StaticResource StudioHeading}"/></DockPanel></Button>
+            <DockPanel Grid.Row="1" VerticalAlignment="Center">
+              <Border DockPanel.Dock="Right" Style="{StaticResource StudioKey}"><TextBlock x:Name="HomeToolKey"/></Border>
+              <Button Style="{StaticResource StudioLink}" Click="HomePage_Click" Tag="AutoClicker" ToolTip="Параметры автокликера и автозажима"><TextBlock x:Name="HomeKeys" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="16"/></Button>
+            </DockPanel>
+            <Button Style="{StaticResource StudioLink}" Grid.Row="2" Click="HomeHold_Click"><TextBlock x:Name="HomeToolState" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubTextBrush}"/></Button>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource StudioTile}" Margin="8,0" Padding="21,8">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition/></Grid.RowDefinitions>
+            <Button Tag="Monitoring" Click="HomePage_Click" Style="{StaticResource StudioLink}"><DockPanel><TextBlock Text="&#xE8A7;" Style="{StaticResource StudioArrow}"/><TextBlock Text="&#xE9D9;" Style="{StaticResource StudioIcon}"/><TextBlock Text="Мониторинг" Style="{StaticResource StudioHeading}"/></DockPanel></Button>
+            <UniformGrid Grid.Row="1" Columns="3" VerticalAlignment="Center" Margin="0,8,0,0">
+              <StackPanel><TextBlock Text="CPU" Foreground="{DynamicResource SubTextBrush}"/><TextBlock x:Name="HomeCpu" Text="—" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+              <StackPanel><TextBlock Text="GPU" Foreground="{DynamicResource SubTextBrush}"/><TextBlock x:Name="HomeGpu" Text="—" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+              <StackPanel><TextBlock Text="ОЗУ" Foreground="{DynamicResource SubTextBrush}"/><TextBlock x:Name="HomeRam" Text="—" FontSize="23" FontWeight="SemiBold"/></StackPanel>
+            </UniformGrid>
+          </Grid>
+        </Border>
+      </UniformGrid>
+    </Grid>
+    <Grid x:Name="Workspace" Margin="0,9,0,0">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
-      <StackPanel x:Name="PageHeading" Margin="0,0,0,14">
+      <StackPanel x:Name="PageHeading" Margin="0,0,0,12">
         <DockPanel>
-          <Button x:Name="CustomizeViewButton" DockPanel.Dock="Right" Content="Настроить вид" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Padding="10,6" Click="CustomizeView_Click" ToolTip="Скрыть, вернуть или переставить блоки этого раздела. Значения настроек не меняются." />
-          <TextBlock x:Name="PageTitle" Text="Звук" FontSize="26" FontWeight="SemiBold" />
+          <Button x:Name="CustomizeViewButton" DockPanel.Dock="Right" Content="Настроить вид" Style="{StaticResource StudioButton}" VerticalAlignment="Center" Padding="17,6" Click="CustomizeView_Click" ToolTip="Скрыть, вернуть или переставить блоки этого раздела. Значения настроек не меняются." />
+      <Border x:Name="OutputStrip" DockPanel.Dock="Right" Width="640" Margin="12,0,12,0" VerticalAlignment="Center">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="255" />
+          </Grid.ColumnDefinitions>
+          <Grid x:Name="OutputChoice" VerticalAlignment="Center"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <TextBlock Text="УСТРОЙСТВО ВЫВОДА" Visibility="Collapsed" />
+            <ComboBox x:Name="DeviceCombo" SelectionChanged="DeviceCombo_SelectionChanged" HorizontalAlignment="Stretch" ToolTip="Устройство, звук которого вы настраиваете. Выберите наушники или колонки; громкость, эквалайзер и микшер ниже относятся к этому устройству." />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"><Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource SubTextBrush}" VerticalAlignment="Top" Margin="0,5,0,0" />
+              <TextBlock x:Name="StatusText" Grid.Column="1" Margin="8,0,0,0" Text="Поиск наушников…" Foreground="{DynamicResource SubTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" />
+            </Grid>
+            <TextBlock x:Name="BatteryText" Text="" Visibility="Collapsed" Margin="2,6,0,0" Foreground="{DynamicResource SubTextBrush}" FontWeight="SemiBold" ToolTip="Заряд батареи беспроводного устройства. Показывается, только если устройство отдаёт его по стандарту (HID Battery Page или BLE)." />
+          </StackPanel></Grid>
+          <DockPanel x:Name="OutputVolume" Grid.Column="2" VerticalAlignment="Center">
+            <Grid DockPanel.Dock="Right" Margin="8,0,0,0">
+              <Button x:Name="MixerOpenButton" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Padding="8,4" Content="Микшер" AutomationProperties.Name="Громкость программ" Click="MixerOpen_Click" ToolTip="Открывает отдельные регуляторы для игры, музыки и других программ на выбранном устройстве. Общая громкость остаётся рядом. Панель закрывается клавишей Esc или щелчком снаружи." />
+            </Grid>
+            <Grid Margin="0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <ToggleButton x:Name="MuteButton" Style="{StaticResource IconToggle}" Click="MuteButton_Click" ToolTip="Выключить звук">
+                <TextBlock x:Name="MuteIcon" Text="" FontFamily="{StaticResource IconFont}" FontSize="15" />
+              </ToggleButton>
+              <Slider x:Name="VolumeSlider" Grid.Column="1" Style="{StaticResource VolumeSlider}" Margin="10,0" VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged" ToolTip="Общая громкость выбранных наушников или колонок в Windows. Меняется сразу. Для одной программы нажмите «Громкость программ» над ползунком." />
+              <TextBlock x:Name="VolumeText" Grid.Column="2" Text="—" Width="36" TextAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </Grid>
+          </DockPanel>
+        </Grid>
+      </Border>
+          <TextBlock x:Name="PageTitle" ToolTip="{Binding Text,ElementName=PageDescription}" Text="Звук" FontSize="30" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         </DockPanel>
-        <TextBlock x:Name="PageDescription" Text="Выберите настроение. Подстройте детали под себя." Foreground="{DynamicResource SubTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="PageDescription" Visibility="Collapsed" Text="Выберите настроение. Подстройте детали под себя." Foreground="{DynamicResource SubTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
         <Border x:Name="Banner" Visibility="Collapsed" Background="{DynamicResource BannerBrush}" BorderBrush="{DynamicResource BannerBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,12">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center" />
@@ -271,45 +445,6 @@
           </Grid>
         </Border>
       </StackPanel>
-      <Border x:Name="OutputStrip" Grid.Row="1" Style="{StaticResource CompactCard}" Padding="18,14" Margin="0,0,0,16">
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="24" />
-            <ColumnDefinition Width="220" />
-          </Grid.ColumnDefinitions>
-          <StackPanel x:Name="OutputChoice">
-            <TextBlock Text="УСТРОЙСТВО ВЫВОДА" Visibility="Collapsed" />
-            <ComboBox x:Name="DeviceCombo" SelectionChanged="DeviceCombo_SelectionChanged" HorizontalAlignment="Stretch" ToolTip="Устройство, звук которого вы настраиваете. Выберите наушники или колонки; громкость, эквалайзер и микшер ниже относятся к этому устройству." />
-            <Grid Margin="2,10,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource SubTextBrush}" VerticalAlignment="Top" Margin="0,5,0,0" />
-              <TextBlock x:Name="StatusText" Grid.Column="1" Margin="8,0,0,0" Text="Поиск наушников…" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" />
-            </Grid>
-            <TextBlock x:Name="BatteryText" Text="" Visibility="Collapsed" Margin="2,6,0,0" Foreground="{DynamicResource SubTextBrush}" FontWeight="SemiBold" ToolTip="Заряд батареи беспроводного устройства. Показывается, только если устройство отдаёт его по стандарту (HID Battery Page или BLE)." />
-          </StackPanel>
-          <StackPanel x:Name="OutputVolume" Grid.Column="2" VerticalAlignment="Center">
-            <Grid Margin="0,0,0,5">
-              <Button x:Name="MixerOpenButton" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Padding="8,4" Content="Громкость программ" Click="MixerOpen_Click" ToolTip="Открывает отдельные регуляторы для игры, музыки и других программ на выбранном устройстве. Общая громкость остаётся рядом. Панель закрывается клавишей Esc или щелчком снаружи." />
-            </Grid>
-            <Grid Margin="0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <ToggleButton x:Name="MuteButton" Style="{StaticResource IconToggle}" Click="MuteButton_Click" ToolTip="Выключить звук">
-                <TextBlock x:Name="MuteIcon" Text="" FontFamily="{StaticResource IconFont}" FontSize="15" />
-              </ToggleButton>
-              <Slider x:Name="VolumeSlider" Grid.Column="1" Style="{StaticResource VolumeSlider}" Margin="10,0" VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged" ToolTip="Общая громкость выбранных наушников или колонок в Windows. Меняется сразу. Для одной программы нажмите «Громкость программ» над ползунком." />
-              <TextBlock x:Name="VolumeText" Grid.Column="2" Text="—" Width="40" TextAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
-            </Grid>
-          </StackPanel>
-        </Grid>
-      </Border>
       <Grid x:Name="PageEq" Grid.Row="2">
         <Grid.ColumnDefinitions>
           <ColumnDefinition />
@@ -322,17 +457,17 @@
               <RowDefinition Height="*" />
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Border Style="{StaticResource CompactCard}" Padding="12" Grid.Row="0">
+            <Border Style="{StaticResource StudioTile}" Padding="16" Grid.Row="0">
               <Grid>
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto" />
                   <RowDefinition Height="*" />
                   <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Style="{StaticResource CardTitle}" Text="МОИ ПРЕСЕТЫ" ToolTip="Сохраните свою настройку эквалайзера, чтобы быстро вернуться к ней. Эффекты, микрофон и запись в пресет не входят." Margin="0,0,0,8" />
+                <TextBlock Style="{StaticResource CardTitle}" Text="Пресеты" FontSize="19" Foreground="{DynamicResource TextBrush}" ToolTip="Сохраните свою настройку эквалайзера, чтобы быстро вернуться к ней. Эффекты, микрофон и запись в пресет не входят." Margin="0,0,0,8" />
                 <Grid Grid.Row="1" Margin="0,0,0,8">
-                  <ListBox x:Name="CustomList" SelectionChanged="CustomList_SelectionChanged" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PresetItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ToolTip="Нажмите на название, чтобы применить сохранённый эквалайзер. Пресет содержит только полосы частот; эффекты, микрофон и запись настраиваются отдельно." />
-                  <TextBlock x:Name="CustomEmpty" Text="Сохранённых пресетов пока нет" FontSize="11" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="2,0,0,4" VerticalAlignment="Top" />
+                  <ListBox x:Name="CustomList" MaxHeight="210" SelectionChanged="CustomList_SelectionChanged" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource PresetItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ToolTip="Нажмите на название, чтобы применить сохранённый эквалайзер. Пресет содержит только полосы частот; эффекты, микрофон и запись настраиваются отдельно." />
+                  <TextBlock x:Name="CustomEmpty" Text="Задайте имя и сохраните текущую кривую, чтобы вернуться к ней позже." FontSize="12" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="2,0,0,4" VerticalAlignment="Top" />
                 </Grid>
                 <StackPanel Grid.Row="2">
                   <Grid>
@@ -401,7 +536,7 @@
                           </StackPanel>
                         </Button>
                       </Grid>
-                      <Button Style="{StaticResource AccentButton}" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="AutoEq_Click" ToolTip="Открывает поиск готовой коррекции для модели наушников. Выберите точную модель, затем сравните звучание с обработкой и без неё." Padding="8,7">
+                      <Button Style="{StaticResource StudioButton}" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="AutoEq_Click" ToolTip="Открывает поиск готовой коррекции для модели наушников. Выберите точную модель, затем сравните звучание с обработкой и без неё." Padding="8,7">
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" />
                           <TextBlock Text="Пресет под мои наушники" Margin="8,0,0,0" />
@@ -414,7 +549,7 @@
             </Border>
             <Border Style="{StaticResource CompactCard}" Padding="12" Margin="0" Grid.Row="1">
               <StackPanel>
-                <TextBlock x:Name="PadCardTitle" Style="{StaticResource CardTitle}" Text="АМБУШЮРЫ" Margin="0,0,0,8" />
+                <TextBlock x:Name="PadCardTitle" Style="{StaticResource CardTitle}" Text="Амбушюры" FontSize="16" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8" />
                 <!-- what this device is: remembered per device -->
                 <Border Background="{DynamicResource InsetBrush}" CornerRadius="10" Padding="4" Margin="0,0,0,10">
                   <UniformGrid Columns="2">
@@ -449,49 +584,49 @@
             <RowDefinition Height="*" />
           </Grid.RowDefinitions>
           <!-- Listening modes -->
-          <UniformGrid Grid.Row="0" Columns="3" Margin="0,0,0,12">
-            <RadioButton x:Name="ModeGames" GroupName="Mode" Style="{StaticResource ModeCard}" Tag="Games" Margin="0,0,8,0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для игр. Применяется сразу. Сравните знакомый игровой эпизод и при необходимости подстройте полосы.">
+          <UniformGrid Grid.Row="0" Columns="3" Margin="0">
+            <RadioButton x:Name="ModeGames" GroupName="Mode" Style="{StaticResource Segment}" Tag="Games" Margin="0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для игр. Применяется сразу. Сравните знакомый игровой эпизод и при необходимости подстройте полосы.">
               <Grid>
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="32" />
+                  <ColumnDefinition Width="24" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource AccentBrush}" />
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="Игры" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,3" />
-                  <TextBlock x:Name="HkGames" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="0,5,0,0" />
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <TextBlock Text="Игры" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock x:Name="HkGames" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="8,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
               </Grid>
             </RadioButton>
-            <RadioButton x:Name="ModeMusic" GroupName="Mode" Style="{StaticResource ModeCard}" Tag="Music" Margin="4,0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для музыки. Применяется сразу. Включите знакомую композицию и оцените звучание на слух.">
+            <RadioButton x:Name="ModeMusic" GroupName="Mode" Style="{StaticResource Segment}" Tag="Music" Margin="0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для музыки. Применяется сразу. Включите знакомую композицию и оцените звучание на слух.">
               <Grid>
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="32" />
+                  <ColumnDefinition Width="24" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource AccentBrush}" />
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="Музыка" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,3" />
-                  <TextBlock x:Name="HkMusic" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="0,5,0,0" />
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <TextBlock Text="Музыка" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock x:Name="HkMusic" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="8,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
               </Grid>
             </RadioButton>
-            <RadioButton x:Name="ModeMovies" GroupName="Mode" Style="{StaticResource ModeCard}" Tag="Movies" Margin="8,0,0,0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для фильмов. Применяется сразу. Проверьте разборчивость диалогов и уровень баса на знакомой сцене.">
+            <RadioButton x:Name="ModeMovies" GroupName="Mode" Style="{StaticResource Segment}" Tag="Movies" Margin="0" Checked="Mode_Checked" ToolTip="Готовая настройка эквалайзера для фильмов. Применяется сразу. Проверьте разборчивость диалогов и уровень баса на знакомой сцене.">
               <Grid>
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="32" />
+                  <ColumnDefinition Width="24" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource AccentBrush}" />
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="Фильмы" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,3" />
-                  <TextBlock x:Name="HkMovies" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="0,5,0,0" />
+                <TextBlock Text="" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <TextBlock Text="Фильмы" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock x:Name="HkMovies" FontSize="11" Foreground="{DynamicResource SubTextBrush}" Opacity="0.7" Margin="8,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
               </Grid>
             </RadioButton>
           </UniformGrid>
           <!-- Equalizer -->
-          <Border Grid.Row="1" Style="{StaticResource CompactCard}" Margin="0" Padding="16,14">
+          <Border Grid.Row="1" Style="{StaticResource StudioTile}" Background="{DynamicResource StudioOutputBrush}" Padding="21,17">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -505,11 +640,11 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,12,0">
-                  <TextBlock Text="Эквалайзер" FontSize="19" FontWeight="SemiBold" />
-                  <TextBlock x:Name="PresetTitle" Margin="0,3,0,0" Foreground="{DynamicResource SubTextBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="ЭКВАЛАЙЗЕР    ·    10 ПОЛОС" Style="{StaticResource StudioLabel}" />
+                  <TextBlock x:Name="PresetTitle" Margin="0,6,0,0" FontSize="22" FontWeight="SemiBold" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis" />
                   <TextBlock x:Name="ClipInfo" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource WarnBrush}" Visibility="Collapsed" TextWrapping="Wrap" />
                 </StackPanel>
-                <CheckBox x:Name="EqSwitch" Style="{StaticResource Switch}" Content="Включён" Click="EqSwitch_Click" ToolTip="Включает или отключает эквалайзер. Положения полос сохраняются. Выключите и включите, чтобы услышать разницу; остальные эффекты управляются отдельно." Grid.Column="1" VerticalAlignment="Top" />
+                <CheckBox x:Name="EqSwitch" Style="{StaticResource EqStateSwitch}" Click="EqSwitch_Click" ToolTip="Включает или отключает эквалайзер. Положения полос сохраняются. Выключите и включите, чтобы услышать разницу; остальные эффекты управляются отдельно." Grid.Column="1" VerticalAlignment="Top" />
               </Grid>
               <Grid Grid.Row="1" Margin="0,10,0,8">
                 <Grid.ColumnDefinitions>
@@ -611,7 +746,7 @@
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid Margin="0,0,0,10">
-          <TextBlock Text="Звуковые эффекты" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Общая настройка эффектов для выбранного устройства. Изменения применяются сразу. Переключение режима эквалайзера не меняет эффекты." />
+          <TextBlock Text="Эффекты устройства" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="Общая настройка эффектов для выбранного устройства. Изменения применяются сразу. Переключение режима эквалайзера не меняет эффекты." />
           <Button x:Name="ResetEffectsButton" Style="{StaticResource GhostButton}" Click="ResetEffects_Click" ToolTip="Выключает эффекты вывода и возвращает их регуляторы к стандартным значениям. Полосы эквалайзера настраиваются отдельно." HorizontalAlignment="Right">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" />
@@ -624,14 +759,19 @@
             <TextBlock x:Name="EffectsEmpty" Visibility="Collapsed" Margin="2,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextBrush}" Text="У этих наушников нет встроенных эффектов C-Media. Проверка каналов ниже работает с любыми наушниками." />
             <UniformGrid x:Name="OutputEffectsGrid" Columns="3" Margin="-6,0" VerticalAlignment="Top" />
             <!-- Channel test -->
-            <Border Margin="0,6,0,0">
+            <Border Style="{StaticResource StudioTile}" Background="{DynamicResource StudioOutputBrush}" Padding="18" Margin="0,0,0,4">
               <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="ChannelTestText" FontSize="12" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="12,0" Text="Короткий звук по очереди из каждого канала" Grid.Column="0" VerticalAlignment="Center" ToolTip="Проверяет, с какой стороны слышен каждый канал. Включите проверку, чтобы убедиться, что наушники надеты правильно. Для виртуального 7.1 результат зависит от включённых эффектов." />
-                <Button x:Name="ChannelTestButton" Grid.Column="1" Style="{StaticResource AccentButton}" VerticalAlignment="Center" Click="ChannelTest_Click" ToolTip="Воспроизводит короткий тестовый шум по каналам, чтобы проверить, с какой стороны слышен звук. Повторное нажатие останавливает проверку.">
+                <StackPanel Grid.ColumnSpan="2">
+                  <TextBlock Text="Проверка каналов" FontSize="20" FontWeight="SemiBold" Margin="4,0,0,4"/>
+                  <controls:ChannelDiagram x:Name="SpeakerMap" Height="352"/>
+                </StackPanel>
+                <TextBlock Grid.Row="1" x:Name="ChannelTestText" FontSize="12" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="12,0" Text="Короткий звук по очереди из каждого канала" Grid.Column="0" VerticalAlignment="Center" ToolTip="Проверяет, с какой стороны слышен каждый канал. Включите проверку, чтобы убедиться, что наушники надеты правильно. Для виртуального 7.1 результат зависит от включённых эффектов." />
+                <Button Grid.Row="1" x:Name="ChannelTestButton" Grid.Column="1" Style="{StaticResource StudioPrimary}" Padding="15,0" VerticalAlignment="Center" Click="ChannelTest_Click" ToolTip="Воспроизводит короткий тестовый шум по каналам, чтобы проверить, с какой стороны слышен звук. Повторное нажатие останавливает проверку.">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ChannelTestIcon" Text="" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" />
                     <TextBlock x:Name="ChannelTestButtonText" Text="Проверить каналы" Margin="8,0,0,0" />
@@ -644,13 +784,14 @@
       </Grid>
       <ScrollViewer x:Name="PageMic" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
-          <Border Style="{StaticResource CompactCard}" Padding="18,10" Margin="0,0,0,12">
+          <Border Style="{StaticResource StudioTile}" Background="{DynamicResource StudioOutputBrush}" Padding="20,18">
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel>
-                <TextBlock Text="Устройство" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <TextBlock Text="УРОВЕНЬ ВХОДА" Style="{StaticResource StudioLabel}" Margin="0,0,0,10"/>
                 <ComboBox x:Name="MicDeviceCombo" AutomationProperties.Name="Микрофон для настройки" DisplayMemberPath="Label" ToolTip="Выберите микрофон, который хотите настраивать и слушать здесь. Это не меняет выбор микрофона внутри Discord, игры или другого приложения — там проверьте его отдельно." SelectionChanged="MicDeviceCombo_SelectionChanged" HorizontalAlignment="Stretch" />
                 <TextBlock x:Name="MicName" Foreground="{DynamicResource SubTextBrush}" Text="Поиск микрофона…" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11" />
+                <controls:SignalChart x:Name="MicHistory" Height="130" Margin="0,12,0,2" Bars="True" IsHitTestVisible="False"/>
                 <Grid Margin="0,8,0,0">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
                   <TextBlock Text="Уровень" FontSize="12" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -669,8 +810,8 @@
                   <TextBlock x:Name="MicMeterText" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" Text="—" Grid.Column="2" />
                 </Grid>
               </StackPanel>
-              <StackPanel Grid.Column="2">
-                <TextBlock Text="Громкость микрофона" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+              <StackPanel Grid.Row="1" Margin="0,15,0,0">
+                <Border Height="1" Background="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
                   <ToggleButton x:Name="MicMuteButton" Style="{StaticResource IconToggle}" Click="MicMute_Click" ToolTip="Выключить микрофон" IsEnabled="False" AutomationProperties.Name="Выключить микрофон">
@@ -680,6 +821,7 @@
                   <TextBlock x:Name="MicVolumeText" Text="—" TextAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Grid.Column="2" />
                 </Grid>
                 <CheckBox x:Name="MonitorSwitch" Style="{StaticResource Switch}" VerticalAlignment="Center" AutomationProperties.Name="Слышать себя" Click="MonitorSwitch_Click" IsEnabled="False" ToolTip="Позволяет услышать выбранный микрофон в устройстве вывода и оценить настройки. Используйте наушники, чтобы избежать свиста из колонок. Небольшая задержка прослушивания возможна." Content="Слышать себя" Margin="0,6,0,0" HorizontalAlignment="Stretch" />
+                <ContentControl x:Name="QuickVoiceHost" Margin="0,10,0,0" HorizontalContentAlignment="Stretch"/>
               </StackPanel>
             </Grid>
           </Border>
@@ -793,11 +935,33 @@
       <ScrollViewer x:Name="PageRecord" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <Grid Margin="0,0,0,10">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Border Style="{StaticResource CompactCard}" Padding="14,10" Margin="0">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource StudioTile}" Background="{DynamicResource StudioOutputBrush}" Padding="20,17" Margin="0,0,0,14">
               <StackPanel>
-                <StackPanel x:Name="DurationTitle" Orientation="Horizontal" Margin="0,0,0,6"><TextBlock Text="Длительность всех повторов" FontSize="13" FontWeight="SemiBold"/></StackPanel>
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock x:Name="StudioBufferStatus" Style="{StaticResource StudioLabel}" Text="Откат" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="StudioBufferTime" FontSize="48" FontWeight="SemiBold" Text="00:00"/>
+                  </StackPanel>
+                  <ComboBox Grid.Column="1" x:Name="StudioMonitor" Width="155" DisplayMemberPath="Label" VerticalAlignment="Center" AutomationProperties.Name="Экран для быстрых действий" ToolTip="Выбор экрана для действий. Включение повторов — на карточке монитора."/>
+                </Grid>
+                <TextBlock x:Name="StudioBufferDisplay" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubTextBrush}" Margin="0,0,0,8"/>
+                <Border Background="{DynamicResource InsetBrush}" Padding="13,9" Margin="0,4,0,14" CornerRadius="12">
+                  <StackPanel>
+                    <controls:StudioMeter x:Name="StudioBufferTrack" Height="35"/>
+                    <DockPanel Margin="0,6,0,0"><TextBlock x:Name="BufferLength" FontSize="11" Foreground="{DynamicResource SubTextBrush}"/><TextBlock x:Name="BufferHotkey" TextAlignment="Right" FontSize="11" Foreground="{DynamicResource SubTextBrush}"/></DockPanel>
+                  </StackPanel>
+                </Border>
+                <WrapPanel Margin="0,0,0,10">
+                  <Button x:Name="StudioReplay" Click="QuickReplay" Style="{StaticResource StudioPrimary}" Padding="14,0" Margin="0,0,8,4" Content="Сохранить откат"/>
+                  <Button x:Name="StudioRecord" Click="QuickRecord" Style="{StaticResource StudioButton}" Margin="0,0,8,4" Content="Запись"/>
+                  <Button x:Name="StudioShot" Click="QuickShot" Style="{StaticResource StudioButton}" Content="Снимок" Margin="0,0,8,4"/>
+                  <Button Click="RegionScreenshot_Click" Style="{StaticResource StudioButton}" Content="Область" Margin="0,0,0,4" ToolTip="Снимок выделенной области"/>
+                </WrapPanel>
+                <DockPanel><StackPanel x:Name="DurationTitle" Width="177" VerticalAlignment="Center" Orientation="Horizontal" Margin="0,0,0,6"><TextBlock Text="Длительность отката" FontSize="13" FontWeight="SemiBold"/></StackPanel>
                 <ComboBox x:Name="DurationCombo" DisplayMemberPath="Label" ToolTip="Сколько последних секунд или минут хранить для повтора. Это максимальная длина отката, а не ограничение обычной записи. Большая длительность требует больше места для буфера." />
+                </DockPanel>
                 <Grid x:Name="CustomDurationPanel" Visibility="Collapsed" Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="80" />
@@ -811,18 +975,18 @@
                       <ComboBoxItem Content="минут" />
                       <ComboBoxItem Content="секунд" />
                     </ComboBox>
-                    <Button Grid.Column="4" Style="{StaticResource AccentButton}" Content="Применить" Click="CustomDuration_Click" ToolTip="Применяет указанное число минут или секунд к буферу повторов. После изменения настройки буфер начинает накапливаться заново." />
+                    <Button Grid.Column="4" Style="{StaticResource AccentButton}" Content="Применить" Click="CustomDuration_Click" ToolTip="Применяет указанное число минут или секунд к буферу повторов. Уже накопленные фрагменты сохраняются в пределах новой длительности." />
                   </Grid>
                 <TextBlock x:Name="DurationHint" FontSize="11" Foreground="{DynamicResource SubTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
               </StackPanel>
             </Border>
-            <Border Grid.Column="2" Style="{StaticResource CompactCard}" Padding="14,10" Margin="0">
+            <Border Grid.Row="1" Style="{StaticResource StudioTile}" Padding="20,13" Margin="0">
               <StackPanel>
-                <StackPanel x:Name="SoundTitle" Orientation="Horizontal" Margin="0,0,0,6"><TextBlock Text="Звук во всех записях" FontSize="13" FontWeight="SemiBold"/></StackPanel>
-                <CheckBox x:Name="RecSystemSwitch" Style="{StaticResource Switch}" Content="Записывать звук компьютера" Click="RecSetting_Changed" ToolTip="Добавляет в ролик звук устройства вывода Windows по умолчанию: игру, музыку и другие программы. Если звук идёт через другое устройство, проверьте выбор вывода в Windows." FontSize="12" Margin="0,0,0,6" />
-                <CheckBox x:Name="RecMicSwitch" FontSize="12" Style="{StaticResource Switch}" Content="Записывать микрофон" Click="RecSetting_Changed" ToolTip="Добавляет в откаты и новые записи голос с микрофона, выбранного ниже. Выбор на вкладке «Микрофон» не меняет источник записи." Margin="0" />
+                <StackPanel x:Name="SoundTitle" Orientation="Horizontal" Margin="0,0,0,6"><TextBlock Text="Источники звука" FontSize="17" FontWeight="SemiBold"/></StackPanel>
+                <CheckBox x:Name="RecSystemSwitch" Style="{StaticResource Switch}" Content="Звук компьютера" Click="RecSetting_Changed" ToolTip="Добавляет в ролик звук устройства вывода Windows по умолчанию: игру, музыку и другие программы. Если звук идёт через другое устройство, проверьте выбор вывода в Windows." FontSize="12" Margin="0,0,0,6" />
+                <CheckBox x:Name="RecMicSwitch" FontSize="12" Style="{StaticResource Switch}" Content="Микрофон" Click="RecSetting_Changed" ToolTip="Добавляет в откаты и новые записи голос с микрофона, выбранного ниже. Выбор на вкладке «Микрофон» не меняет источник записи." Margin="0" />
                 <controls:RecordingSourcePanel Margin="0,10,0,0">
-                  <TextBlock Text="Микрофон для откатов и записи" FontSize="12" Margin="0,0,0,6"/>
+
                   <ComboBox x:Name="RecMicrophoneCombo" AutomationProperties.Name="Микрофон для откатов и записи" HorizontalAlignment="Stretch" SelectionChanged="RecMicrophone_SelectionChanged" ToolTip="Выберите конкретный микрофон или устройство Windows по умолчанию для связи. Изменение применяется к новому буферу откатов и следующим записям; уже идущая запись сохраняет прежний источник.">
                     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/></DataTemplate></ComboBox.ItemTemplate>
                   </ComboBox>
@@ -834,7 +998,7 @@
           <TextBlock x:Name="RecStatus" Visibility="Collapsed" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource WarnBrush}" Margin="0,0,0,8"/>
           <TextBlock x:Name="RecInfo" Visibility="Collapsed" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SubTextBrush}" Margin="0,0,0,8"/>
           <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel x:Name="MonitorsTitle" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Ваши мониторы" FontSize="15" FontWeight="SemiBold"/></StackPanel>
+            <StackPanel x:Name="MonitorsTitle" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Мониторы" FontSize="15" FontWeight="SemiBold"/></StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal"><Button Content="Снимок области" Style="{StaticResource GhostButton}" Padding="8,4" Margin="0,0,8,0" Click="RegionScreenshot_Click" ToolTip="Выделите прямоугольник мышью. Снимок сохранится в файл и попадёт в буфер обмена. Ctrl + Alt + S; Esc — отмена."/><Button Content="Показать номера" Style="{StaticResource GhostButton}" Padding="8,4" Click="IdentifyMonitors_Click" ToolTip="На несколько секунд показывает номер на каждом подключённом экране."/></StackPanel>
           </Grid>
           <Grid x:Name="MonitorPanel" Margin="0,0,-10,0"/>
@@ -866,8 +1030,20 @@
             <ColumnDefinition />
           </Grid.ColumnDefinitions>
           <Border Style="{StaticResource CompactCard}" Grid.Column="0" VerticalAlignment="Top" Margin="0">
-            <StackPanel Margin="0,10,0,0">
-              <TextBlock Text="Оформление" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <StackPanel Margin="0,2,0,0">
+              <StackPanel>
+                <TextBlock Text="Оформление" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,15"/>
+                <Border Background="{DynamicResource StudioOutputBrush}" CornerRadius="15">
+                  <Border x:Name="StyleSample" CornerRadius="15" Height="171">
+                    <Border Background="#74070C17" CornerRadius="15" Padding="18">
+                      <DockPanel VerticalAlignment="Bottom">
+                        <Button Content="Выбрать стиль" Style="{StaticResource StudioPrimary}" Click="OpenStyles" Padding="13,0" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                        <StackPanel><TextBlock x:Name="StyleName" FontSize="21" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="StyleDetail" Margin="0,6,0,0" Foreground="#E1E9F7" TextWrapping="Wrap"/></StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </Border>
+                </Border>
+              </StackPanel>
               <StackPanel Margin="0,12,0,0">
                 <Border Background="{DynamicResource InsetBrush}" CornerRadius="10" Padding="4">
                   <UniformGrid Columns="3">
@@ -877,7 +1053,7 @@
                   </UniformGrid>
                 </Border>
                 <TextBlock Text="Цвет" FontSize="12" Foreground="{DynamicResource SubTextBrush}" Margin="2,12,0,6" />
-                <UniformGrid x:Name="AccentPanel" Columns="6" MaxWidth="330" HorizontalAlignment="Left" />
+                <WrapPanel x:Name="AccentPanel" HorizontalAlignment="Left"/>
                 <StackPanel Margin="0,14,0,0">
                   <TextBlock Text="Свой цвет кнопок и выделений" FontWeight="SemiBold" Margin="0,0,0,8" />
                   <WrapPanel>
@@ -899,7 +1075,7 @@
           </Border>
           <Border Style="{StaticResource CompactCard}" Grid.Column="2" VerticalAlignment="Top" Margin="0">
             <StackPanel Margin="0,10,0,0">
-              <TextBlock Text="Настройки приложения" FontWeight="SemiBold" Margin="0,0,0,10" />
+              <TextBlock x:Name="BehaviorTitle" Text="Настройки приложения" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14" />
               <StackPanel Margin="0,12,0,0">
                 <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Content="Запускать вместе с Windows" Click="AutostartSwitch_Click" ToolTip="Запускает SoundShot при входе в Windows. Приложение сможет работать в фоне без ручного запуска." />
                 <CheckBox x:Name="MinimizeSwitch" Style="{StaticResource Switch}" Content="Сворачивать в трей при закрытии" Click="MinimizeSwitch_Click" ToolTip="Крестик окна будет скрывать приложение в трей, а не завершать его. Фоновая запись продолжит работу. Для полного закрытия выберите «Выход» в меню трея." />
@@ -919,15 +1095,40 @@
                 </Border>
                 <Grid Margin="0,6,0,0">
                   <TextBlock x:Name="VersionText" FontSize="12" Foreground="{DynamicResource SubTextBrush}" VerticalAlignment="Center" />
-                  <Button x:Name="CheckUpdateButton" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Click="CheckUpdate_Click" Content="Проверить" ToolTip="Проверяет, доступна ли новая версия SoundShot. Само нажатие не устанавливает обновление." />
+                  <Button x:Name="CheckUpdateButton" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Click="CheckUpdate_Click" Content="Проверить обновления" ToolTip="Проверяет, доступна ли новая версия SoundShot. Само нажатие не устанавливает обновление." />
                 </Grid>
+                <Expander Header="Монитор и приложения HDR" Expanded="HdrExpanded" Margin="0,8" Foreground="{DynamicResource TextBrush}">
+                  <StackPanel Margin="12,6,4,8">
+                    <TextBlock Text="Монитор для HDR" FontWeight="SemiBold"/>
+                    <ComboBox x:Name="HdrDisplayBox" Margin="0,4,0,6" AutomationProperties.Name="Монитор для HDR" DisplayMemberPath="Label" ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" SelectionChanged="HdrDisplayChanged"/>
+                    <TextBlock x:Name="HdrKey" TextWrapping="Wrap"/>
+                    <TextBlock Margin="0,6" TextWrapping="Wrap" Text="HDR включится на выбранном мониторе, пока работает хотя бы одно приложение из списка. После закрытия последнего вернётся прежний режим."/>
+                    <ItemsControl x:Name="HdrList">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <DockPanel Margin="0,2">
+                            <Button DockPanel.Dock="Right" Content="Убрать" Style="{StaticResource GhostButton}" Tag="{Binding RuleKey}" Click="RemoveHdrApp"/>
+                            <Image DockPanel.Dock="Left" Width="24" Height="24" Margin="0,0,8,0" Source="{Binding Icon}"/>
+                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}"/>
+                          </DockPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Выбрать приложения…" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Click="AddHdrApp" ToolTip="Отметьте игры и программы для автоматического HDR."/>
+                  </StackPanel>
+                </Expander>
               </StackPanel>
             </StackPanel>
           </Border>
         </Grid>
       </ScrollViewer>
     </Grid>
+    </Grid>
+    </controls:StudioViewport>
+    </Grid>
+    <Border Grid.Row="1" Grid.RowSpan="2" x:Name="WelcomeLayer" MaxWidth="1170" MaxHeight="800" Margin="0,8,0,0" CornerRadius="24" Visibility="Collapsed" Background="{DynamicResource BgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" Panel.ZIndex="50"/>
   </Grid>
+  </Border>
   </Grid>
 </Window>
 

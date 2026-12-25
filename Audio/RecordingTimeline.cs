@@ -9,7 +9,7 @@ namespace GraphiteCompanion.Audio
     // capture packet is transport latency, not silence to insert into the media timeline.
     internal sealed class RecordingClock
     {
-        public const int Rate = 48000, ReserveMilliseconds = 80;
+        public const int Rate = 48000, ReserveMilliseconds = 120;
         public readonly long OriginQpc100ns;
         public readonly long OriginUnixMicroseconds;
         public RecordingClock()
@@ -40,6 +40,8 @@ namespace GraphiteCompanion.Audio
         private readonly int channels, rate, bytes;
         private readonly bool floating;
         private long consumed;
+        private double? nextSample;
+        private (float l, float r) previousFrame;
 
         internal RecordingTimeline(WaveFormat format, RecordingClock clock)
         {
@@ -81,19 +83,33 @@ namespace GraphiteCompanion.Audio
             int frames = count / (channels * bytes);
             if (frames == 0) return;
             double start = (firstQpc100ns - clock.OriginQpc100ns) * (RecordingClock.Rate / 10_000_000.0);
-            long first = (long)Math.Round(start), end = (long)Math.Round(start + frames * (double)RecordingClock.Rate / rate);
+            double duration = frames * (double)RecordingClock.Rate / rate;
             lock (positions)
             {
+                if (start + duration <= consumed || start >= consumed + Capacity) return;
+                // WASAPI packet clocks jitter. Keep adjacent packets phase-continuous and
+                // correct slow device drift through the resampling ratio, never by dropping
+                // samples at every boundary. Preserve actual silences and discontinuities.
+                double error = start - (nextSample ?? start);
+                bool continuous = nextSample.HasValue && Math.Abs(error) <= Math.Min(duration * .45, RecordingClock.Rate * .004);
+                if (continuous)
+                {
+                    start = nextSample!.Value;
+                    duration += Math.Clamp(error * .02, -duration * .001, duration * .001);
+                }
+                nextSample = start + duration;
+                long first = (long)Math.Round(start), end = (long)Math.Round(nextSample.Value);
                 first = Math.Max(first, Math.Max(consumed, end - Capacity));
                 end = Math.Min(end, consumed + Capacity);
                 for (long index = first; index < end; index++)
                 {
-                    double position = Math.Clamp((index - start) * rate / RecordingClock.Rate, 0, frames - 1);
-                    int a = (int)position, b = Math.Min(a + 1, frames - 1); float f = (float)(position - a);
-                    var aa = Stereo(data, a); var bb = Stereo(data, b);
+                    double position = Math.Clamp((index - start) * frames / duration, continuous ? -1 : 0, frames - 1);
+                    int a = (int)Math.Floor(position), b = Math.Min(a + 1, frames - 1); float f = (float)(position - a);
+                    var aa = a < 0 ? previousFrame : Stereo(data, a); var bb = f == 0 ? aa : Stereo(data, b);
                     int slot = (int)(index % Capacity);
                     left[slot] = aa.l + (bb.l - aa.l) * f; right[slot] = aa.r + (bb.r - aa.r) * f; positions[slot] = index;
                 }
+                previousFrame = Stereo(data, frames - 1);
             }
         }
         internal (float l, float r) Read(long sample)

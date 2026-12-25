@@ -14,6 +14,23 @@ namespace GraphiteCompanion
     {
         private bool refreshingThemeChoices;
         private Controls.BackgroundColorSettings? backgroundColors;
+        // Editors can wrap or hide the swatches. Keep references independent of
+        // their current visual parent so the selected marker follows the palette.
+        private readonly System.Collections.Generic.List<RadioButton> accentDots=new();
+        private bool UseScenery=>!settings.PlainStudioBackground && string.IsNullOrEmpty(settings.BackgroundImagePath) && string.IsNullOrEmpty(settings.BackgroundColor);
+        private string StudioPath=>UseScenery?Controls.StudioArt.Styles[settings.Theme=="Light"?3:0].Path:settings.BackgroundImagePath??"";
+        private double StudioOpacity=>UseScenery?.66:settings.BackgroundImageOpacity;
+        private void RefreshBackdrop(){
+            AppBackgroundPicture.Apply(StudioPath,StudioOpacity);
+            if(StyleSample!=null){
+                StyleSample.Background=AppBackgroundPicture.Background is ImageBrush image
+                    ? new ImageBrush(image.ImageSource){Stretch=Stretch.UniformToFill,AlignmentY=AlignmentY.Top}
+                    : AppBackgroundPicture.Background;
+                StyleName.Text=Controls.StudioArt.Name(StudioPath)??(StudioPath.Length>0?"Свой фон":"Однотонный фон");
+                StyleDetail.Text=(settings.Theme switch{"Light"=>"Светлая","System"=>"Системная",_=>"Тёмная"})+" тема"+(StudioPath.Length>0?$"    ·    Затемнение {1-StudioOpacity:P0}":"");
+            }
+            (BackgroundImageHost.Content as Controls.BackgroundImageSettings)?.Refresh();
+        }
         private void InitAppearance()
         {
             if (settings.NavigationLayoutVersion < 1)
@@ -32,15 +49,16 @@ namespace GraphiteCompanion
                 };
                 dot.SetResourceReference(StyleProperty, "AccentDot");
                 System.Windows.Automation.AutomationProperties.SetName(dot, a.Name);
-                dot.Checked += (_, _) => { if (initialized) { settings.Accent = a.Key; ApplyTheme(); } };
+                dot.Checked += (_, _) => { if (initialized && !refreshingThemeChoices) { settings.Accent = a.Key; ApplyTheme(); } };
+                accentDots.Add(dot);
                 AccentPanel.Children.Add(dot);
             }
             ThemeDark.IsChecked = settings.Theme == "Dark";
             ThemeLight.IsChecked = settings.Theme == "Light";
             ThemeSystem.IsChecked = settings.Theme == "System";
             BackgroundColorHost.Content = backgroundColors = new Controls.BackgroundColorSettings(() => settings.BackgroundColor, value => { settings.BackgroundColor = value; ApplyTheme(); });
-            BackgroundImageHost.Content = new Controls.BackgroundImageSettings(()=>settings.BackgroundImagePath,()=>settings.BackgroundImageOpacity,(path,opacity)=>{settings.BackgroundImagePath=path;settings.BackgroundImageOpacity=opacity;AppBackgroundPicture.Apply(path,opacity);ScheduleSave();});
-            AppBackgroundPicture.Apply(settings.BackgroundImagePath,settings.BackgroundImageOpacity);
+            BackgroundImageHost.Content = new Controls.BackgroundImageSettings(()=>StudioPath,()=>StudioOpacity,(path,opacity)=>{settings.BackgroundImagePath=path;settings.PlainStudioBackground=string.IsNullOrEmpty(path);settings.BackgroundImageOpacity=opacity;RefreshBackdrop();ScheduleSave();});
+            RefreshBackdrop();
             RefreshThemeChoices();
             RefreshCustomAccent();
             var accent = ThemeManager.Current;
@@ -65,33 +83,13 @@ namespace GraphiteCompanion
         private void ApplySidebarLayout(bool animate = false)
         {
             bool collapsed = settings.SidebarCollapsed;
-            var visibility = collapsed ? Visibility.Hidden : Visibility.Visible;
-            ((FrameworkElement)BrandSubtitle.Parent).Visibility = visibility;
-            NavigationHint.Visibility = visibility;
             foreach (var child in SidebarNavigation.Children)
-            {
-                if (child is TextBlock label) label.Visibility = visibility;
                 if (child is RadioButton { Content: StackPanel content } && content.Children.Count > 1)
-                    content.Children[1].Visibility = visibility;
-            }
-            string action = collapsed ? "Развернуть навигацию" : "Свернуть навигацию";
+                    content.Children[1].Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+            string action = collapsed ? "Показать подписи разделов" : "Свернуть подписи разделов";
             SidebarToggle.ToolTip = action;
-            SidebarToggle.Content = collapsed ? "\uE76C" : "\uE76B";
+            SidebarToggle.Content = collapsed ? "\uE70D" : "\uE70E";
             AutomationProperties.SetName(SidebarToggle, action);
-
-            double from = SidebarHost.Width;
-            double to = collapsed ? 58 : 208;
-            SidebarHost.BeginAnimation(WidthProperty, null);
-            SidebarHost.Width = to;
-            if (animate && SystemParameters.ClientAreaAnimation && from != to)
-            {
-                var duration = TimeSpan.FromMilliseconds(190);
-                SidebarHost.BeginAnimation(WidthProperty, new DoubleAnimation(from, to, duration)
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                    FillBehavior = FillBehavior.Stop,
-                });
-            }
         }
 
         private void Theme_Checked(object sender, RoutedEventArgs e)
@@ -117,7 +115,7 @@ namespace GraphiteCompanion
             ThemeManager.Apply(settings.Theme, settings.Accent, settings.BackgroundColor);
             RefreshCustomAccent();
             RefreshThemeChoices();
-            backgroundColors?.Refresh();
+            backgroundColors?.Refresh();RefreshBackdrop();
             var accent = ThemeManager.Current;
             tray.SetAccent(accent.A, accent.B);
             Icon = tray.CreateWindowIcon();
@@ -160,6 +158,7 @@ namespace GraphiteCompanion
             refreshingThemeChoices = true;
             try
             {
+                foreach(var dot in accentDots)dot.IsChecked=(string)dot.Tag==ThemeManager.FindAccent(settings.Accent).Key;
                 bool standard = !ThemeManager.TryCustomColor(settings.BackgroundColor, out _);
                 ThemeDark.IsChecked = standard && settings.Theme == "Dark";
                 ThemeLight.IsChecked = standard && settings.Theme == "Light";
@@ -176,8 +175,6 @@ namespace GraphiteCompanion
                 return;
             }
             settings.CustomAccent = settings.Accent = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-            foreach (var child in AccentPanel.Children)
-                if (child is RadioButton dot) dot.IsChecked = false;
             ApplyTheme();
         }
 

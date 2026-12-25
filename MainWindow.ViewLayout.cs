@@ -41,7 +41,7 @@ public partial class MainWindow
         var settingColumns = (Grid)PageSettings.Content;
         var behavior = (StackPanel)((StackPanel)((Border)settingColumns.Children[1]).Child).Children[1];
         Add("Settings", "columns", "Колонки", settingColumns, "Оформление", "Настройки приложения");
-        Add("Settings", "behavior", "Настройки приложения", behavior, "Запуск с Windows", "Сворачивание в трей", "Уведомления", "Подсказки поверх экрана", "Звук микрофона", "Автозагрузка Audio Center", "Обновления", "Горячие клавиши", "Версия и проверка обновлений");
+        Add("Settings", "behavior", "Настройки приложения", behavior, "Запуск с Windows", "Сворачивание в трей", "Уведомления", "Подсказки поверх экрана", "Звук микрофона", "Автозагрузка Audio Center", "Обновления", "Горячие клавиши", "Версия и проверка обновлений", "Монитор и приложения HDR");
         var effects = (StackPanel)EffectsScroll.Content;
         // Keep hardware capability messages visible; only the controls can be hidden.
         var effectChildren = effects.Children.Cast<UIElement>().ToArray(); effects.Children.Clear(); effects.Children.Add(effectChildren[0]);
@@ -57,12 +57,21 @@ public partial class MainWindow
     {
         foreach (var pair in layoutBoards) if (pair.Key != layoutPage && pair.Value.Editing) pair.Value.Finish(false);
         if (CustomizeViewButton == null) return;
-        CustomizeViewButton.Visibility = layoutPage=="Monitoring"||layoutBoards.ContainsKey(layoutPage) ? Visibility.Visible : Visibility.Collapsed;
+        CustomizeViewButton.Visibility = (layoutPage=="Monitoring"||layoutBoards.ContainsKey(layoutPage)) && !(layoutPage=="AutoClicker" && AutoClickerOptions.HoldEnabled) ? Visibility.Visible : Visibility.Collapsed;
         CustomizeViewButton.Content = layoutBoards.TryGetValue(layoutPage, out var board) && board.Editing ? "Редактирование вида" : "Изменить вид";
+        bool showSettingsBlocks=layoutPage=="Settings"&&category!=7;
+        if(showSettingsBlocks)CustomizeViewButton.Content="Настроить блоки";
+        CustomizeViewButton.ToolTip=showSettingsBlocks?"Открыть все настройки для изменения вида":"Скрыть, вернуть или переставить блоки этого раздела";
+        preferencesMenu.IsEnabled=board?.Editing!=true;
+        preferencesMenu.ToolTip=board?.Editing==true?"Сначала сохраните или отмените изменение вида":null;
+        ToolTipService.SetShowOnDisabled(preferencesMenu,true);
     }
     private void CustomizeView_Click(object sender, RoutedEventArgs e)
     {
         if(layoutPage=="Monitoring"){EditMonitoring();return;}
+        if(layoutPage=="Settings"&&category!=7){
+            categories[7].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;
+        }
         if (layoutBoards.TryGetValue(layoutPage, out var board)) board.Begin();
     }
 }

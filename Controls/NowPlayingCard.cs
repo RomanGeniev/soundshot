@@ -28,7 +28,7 @@ namespace GraphiteCompanion.Controls
             IsHitTestVisible = false, Opacity = 0, CacheMode = new BitmapCache { RenderAtScale = 0.5 },
         };
         private readonly Image backdrop = new() { Stretch = Stretch.UniformToFill, Effect = new BlurEffect { Radius = 60, RenderingBias = RenderingBias.Performance } };
-        private readonly Border coverBox = new() { Width = 112, Height = 112, CornerRadius = new CornerRadius(14) };
+        private readonly Border coverBox = new() { Width = 84, Height = 84, CornerRadius = new CornerRadius(14) };
         private readonly Image coverImage = new() { Stretch = Stretch.UniformToFill };
         private readonly TextBlock coverGlyph = new() { Text = "", FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.55 };
         private readonly TextBlock appText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -104,15 +104,15 @@ namespace GraphiteCompanion.Controls
             this.readSnapshot = readSnapshot ?? MediaService.GetAsync;
             CornerRadius = new CornerRadius(16);
             BorderThickness = new Thickness(1);
-            SetResourceReference(BackgroundProperty, "InsetBrush");
+            SetResourceReference(BackgroundProperty, "CardBrush");
             SetResourceReference(BorderBrushProperty, "CardBorderBrush");
-            Margin = new Thickness(0, 16, 0, 0);
+            Margin = new Thickness(0);
 
             // ---- cover
             coverGlyph.FontFamily = R<FontFamily>("IconFont");
-            coverGlyph.Foreground = Brushes.White;
-            coverBox.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
-            coverBox.Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 2, Opacity = 0.45 };
+            coverGlyph.SetResourceReference(TextBlock.ForegroundProperty,"AccentBrush");
+            coverBox.SetResourceReference(Border.BackgroundProperty, "SelectedBrush");
+            coverGlyph.Opacity=.94;
             var coverGrid = new Grid { Children = { coverGlyph, coverImage } };
             coverGrid.SizeChanged += (_, e) => coverGrid.Clip = new RectangleGeometry(new Rect(e.NewSize), 14, 14);
             coverBox.Child = coverGrid;
@@ -129,7 +129,8 @@ namespace GraphiteCompanion.Controls
 
             // ---- buttons
             Setup(prev, "", 16, "RoundGhostButton");
-            playGlyph = Setup(play, "", 20, "RoundAccentButton");
+            playGlyph = Setup(play, "", 20, "OverlayAction");
+            play.Width=48;play.Height=48;play.SetResourceReference(BackgroundProperty,"TextBrush");playGlyph.SetResourceReference(TextBlock.ForegroundProperty,"BgBrush");
             Setup(next, "", 16, "RoundGhostButton");
             prev.Click += async (_, _) => { Skip(); await MediaService.Previous(); };
             next.Click += async (_, _) => { Skip(); await MediaService.Next(); };
@@ -379,8 +380,8 @@ namespace GraphiteCompanion.Controls
             var s = state;
             bool has = s != null && (s.Title.Length > 0 || s.Artist.Length > 0);
             appText.Text = has ? ("СЕЙЧАС ИГРАЕТ · " + s!.App.ToUpperInvariant()).TrimEnd(' ', '·') : "МУЗЫКА";
-            titleText.Text = has ? (s!.Title.Length > 0 ? s.Title : "Без названия") : firstRead ? "Загружаем трек…" : "Нет данных о треке";
-            artistText.Text = has ? s!.Artist : firstRead ? "Получаем данные плеера" : "Плеер не передал сведения в Windows. Медиакнопки остаются доступны.";
+            titleText.Text = has ? (s!.Title.Length > 0 ? s.Title : "Без названия") : firstRead ? "Загружаем трек…" : "Трек не выбран";
+            artistText.Text = has ? s!.Artist : firstRead ? "Получаем данные плеера" : "Управление плеером доступно";
             artistText.Visibility = artistText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             playGlyph.Text = s?.Playing == true ? "" : "";
             prev.IsEnabled = s == null || s.CanPrevious;     // without a session the media keys are sent

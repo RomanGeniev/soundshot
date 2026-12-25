@@ -28,16 +28,16 @@ namespace GraphiteCompanion.Controls
         public VoiceQuickCard(Action<int> select)
         {
             Margin = new Thickness(0, 10, 0, 0);
-            var title = new TextBlock { Text = "ГОЛОС МИКРОФОНА", FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) };
+            var title = new TextBlock { Text = "Голос", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) };
             title.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
             Children.Add(title);
-            var row = new UniformGrid { Columns = 5, Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
+            var row = new UniformGrid { Columns = 5, HorizontalAlignment = HorizontalAlignment.Stretch };
             var labels = new[] { "Обычный", "Монстр", "Мульт", "Мужской", "Женский" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int value = i - 1;
                 var content = new StackPanel();
-                content.Children.Add(Face(value));
+                content.Children.Add(Wave(i));
                 content.Children.Add(new TextBlock { Text = labels[i], FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) });
                 var button = new Button { Content = content, Template = Template, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, i == 4 ? 0 : 4, 0), Cursor = System.Windows.Input.Cursors.Hand };
                 button.Click += (_, _) => select(value);
@@ -49,19 +49,16 @@ namespace GraphiteCompanion.Controls
             Visibility = Visibility.Collapsed;
         }
 
-        private static FrameworkElement Face(int value)
+        private static FrameworkElement Wave(int i)
         {
-            string drawing = value switch
-            {
-                -1 => "M12,4 C9,4 8,6 8,9 L8,14 C8,19 16,19 16,14 L16,9 C16,6 15,4 12,4 M5,13 C5,24 19,24 19,13 M12,21 L12,26 M8,26 L16,26",
-                0 => "M5,10 L3,2 L10,7 M19,10 L21,2 L14,7 M4,12 C4,4 20,4 20,12 L20,18 C20,28 4,28 4,18 Z M7,13 L10,15 M17,13 L14,15 M8,20 L10,23 L12,20 L14,23 L16,20",
-                1 => "M5,11 C-2,6 5,1 8,7 M19,11 C26,6 19,1 16,7 M4,14 C4,3 20,3 20,14 C20,29 4,29 4,14 Z M8,13 L8,16 M16,13 L16,16 M8,20 Q12,25 16,20 M10,21 L10,24 M14,21 L14,24",
-                2 => "M5,12 L5,7 Q12,0 19,7 L19,17 Q18,26 12,26 Q6,26 5,17 Z M5,10 L11,7 L19,10 M8,14 L8,16 M16,14 L16,16 M8,21 Q12,23 16,21",
-                _ => "M3,24 L3,12 C3,-1 21,-1 21,12 L21,24 M6,12 Q12,9 14,5 Q16,10 18,12 L18,18 Q12,30 6,18 Z M8,14 L8,16 M16,14 L16,16 M9,21 Q12,23 15,21 M3,24 L7,22 M21,24 L17,22",
-            };
-            var path = new Path { Data = Geometry.Parse(drawing), StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Width = 26, Height = 28, Stretch = Stretch.Uniform };
-            path.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1) });
-            return path;
+            var bars=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Height=34};
+            int[][] shapes=[[4,12,25,11,18,8,12,6,4],[25,19,10,7,5,7,10,13,22],[7,15,7,21,11,24,7,12,7],[10,20,7,9,16,7,6,14,7],[4,9,16,12,6,22,18,8,4]];
+            foreach(int height in shapes[i]){
+                var bar=new Border{CornerRadius=new CornerRadius(2),Height=height,Width=2.4,Margin=new Thickness(1,0,1,0)};
+                bar.SetResourceReference(Border.BackgroundProperty,new[]{"AccentBrush","WarnBrush","VoicePurpleBrush","SubTextBrush","SubTextBrush"}[i]);
+                bars.Children.Add(bar);
+            }
+            return bars;
         }
 
         public void Update(OverlayVoiceState state)
@@ -70,8 +67,8 @@ namespace GraphiteCompanion.Controls
             foreach (var (button, value) in buttons)
             {
                 bool active = state.Selected == value;
-                button.SetResourceReference(Button.BackgroundProperty, active ? "AccentGradient" : "InsetBrush");
-                button.SetResourceReference(Button.ForegroundProperty, active ? "AccentTextBrush" : "SubTextBrush");
+                button.SetResourceReference(Button.BackgroundProperty, active ? "SelectedBrush" : "InsetBrush");
+                button.SetResourceReference(Button.ForegroundProperty, active ? "AccentBrush" : "SubTextBrush");
                 button.SetResourceReference(Button.BorderBrushProperty, active ? "AccentBrush" : "CardBorderBrush");
                 AutomationProperties.SetItemStatus(button, active ? "Выбран" : "Не выбран");
             }

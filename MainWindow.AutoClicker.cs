@@ -18,7 +18,7 @@ namespace GraphiteCompanion
         {
             if (shutdownStarted || !AutoClickerState.Running || !AutoClickerOptions.ShowIndicator || overlay is { IsVisible: true } || regionSelection != null) { clickerIndicator?.Hide(); return; }
             clickerIndicator ??= new ActivityIndicator();
-            clickerIndicator.Update(AutoClickerState, AutoClickerOptions.HoldToRun ? "Отпустите " + HotkeyLabel("autoclicker") : HotkeyLabel("autoclicker") + " / Esc — стоп");
+            clickerIndicator.Update(AutoClickerState, AutoClickerOptions.HoldToRun ? "Отпустите " + HotkeyLabel("autoclicker") : HotkeyLabel("autoclicker") + " / Esc — стоп", AutoClickerOptions.HoldEnabled ? HoldKeys.Label(AutoClickerOptions.HeldKeys) : null);
         }
         private DispatcherTimer? autoClickerUiTimer;
         private readonly HashSet<object> invalidClickerEditors = new();
@@ -46,8 +46,14 @@ namespace GraphiteCompanion
         public void SetAutoClickerOptions(AutoClickerSettings options)
         {
             if (AutoClickerOptions == options) return;
+            if (options.HoldEnabled && layoutBoards.TryGetValue("AutoClicker", out var board) && board.Editing)
+            {
+                NotifyChange("Завершите настройку вида", "", "Сохраните изменения или отмените их перед переключением.");
+                return;
+            }
             autoClicker?.Stop();
             settings.AutoClicker = options.Normalize();
+            UpdateLayoutButton();
             ScheduleSave();
             AutoClickerChanged?.Invoke();
         }
@@ -70,9 +76,33 @@ namespace GraphiteCompanion
                 NotifyChange("Назначьте клавишу автокликера", "\uE962", "F6 занята другой программой. Выберите свободную клавишу.");
                 return;
             }
+            if (AutoClickerOptions.HoldEnabled && HoldConflict(AutoClickerOptions.HeldKeys) is { } conflict)
+            {
+                NotifyChange("Автозажим", "\uE962", conflict);
+                return;
+            }
             autoClicker ??= new AutoClickerService();
             autoClicker.Start(AutoClickerOptions);
             AutoClickerChanged?.Invoke();
+        }
+        internal string? HoldConflict(int[]? selected)
+        {
+            var keys = HoldKeys.Normalize(selected);
+            if (keys.Length == 0) return "Добавьте хотя бы одну кнопку.";
+            var trigger = HotkeyDefs.First(d => d.Id == "autoclicker").Current;
+            if (trigger is { } hotkey && keys.Contains((int)hotkey.key)) return "Клавиша запуска не может быть зажата.";
+            if (trigger is { mods: not 0 } && AutoClickerOptions.HoldToRun)
+                return "Для удержания назначьте запуск одной F-клавишей.";
+            uint mods = 0;
+            foreach (int key in keys)
+            {
+                if (key is 0xa0 or 0xa1) mods |= HotkeyService.Shift;
+                else if (key is 0xa2 or 0xa3) mods |= HotkeyService.Ctrl;
+                else if (HotkeyDefs.Any(d => d.Current == (mods, (uint)key))) return "Сочетание занято действием SoundShot.";
+            }
+            if (trigger is { } binding && (binding.mods & mods) != 0)
+                return "Удерживаемый модификатор входит в сочетание запуска. Выберите другую горячую клавишу.";
+            return null;
         }
         public void StopAutoClicker() { autoClicker?.Stop(); AutoClickerChanged?.Invoke(); }
 

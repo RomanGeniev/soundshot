@@ -9,6 +9,12 @@ namespace GraphiteCompanion.Controls;
 internal sealed class FloatingTools : Panel
 {
     private Point? position;
+    private bool atTop;
+    internal void SwitchEdge()
+    {
+        atTop=Children.Count>0 && Children[0].TranslatePoint(new Point(),this).Y>ActualHeight/3;
+        position=null;InvalidateArrange();
+    }
     public void MakeDraggable(FrameworkElement handle)
     {
         Point? origin = null; Point start = default;
@@ -19,7 +25,7 @@ internal sealed class FloatingTools : Panel
     }
     private Point Location(Size child, Size available)
     {
-        var desired = position ?? new Point((available.Width - child.Width) / 2, available.Height - child.Height - 8);
+        var desired = position ?? new Point((available.Width - child.Width) / 2, atTop?8:available.Height - child.Height - 8);
         return new Point(Math.Clamp(desired.X, 0, Math.Max(0, available.Width - child.Width)), Math.Clamp(desired.Y, 0, Math.Max(0, available.Height - child.Height)));
     }
     protected override Size MeasureOverride(Size availableSize)

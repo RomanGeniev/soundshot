@@ -79,7 +79,7 @@ namespace GraphiteCompanion
             trimTimer!.Stop();
             if (IsVisible && WindowState != WindowState.Minimized) return;
             spectrumPath.Data = null;
-            MemoryTrimmer.Trim();
+            if (!AnyRecording && !startingReplay && !svcs.Values.Any(s => s.HasBufferSession)) MemoryTrimmer.Trim();
         }
 
         /// <summary>Hides / disables what the connected headset can't do instead of showing dead controls.</summary>
@@ -114,8 +114,8 @@ namespace GraphiteCompanion
         {
             if (visualTimer == null) return;
             bool shown = IsVisible && WindowState != WindowState.Minimized;
-            bool wantSpec = shown && settings.Analyzer && PageEq.Visibility == Visibility.Visible && session != null;
-            bool wantMic = shown && PageMic.Visibility == Visibility.Visible && micSession != null;
+            bool wantSpec = shown && layoutPage=="Eq" && settings.Analyzer && PageEq.Visibility == Visibility.Visible && session != null;
+            bool wantMic = shown && layoutPage=="Mic" && PageMic.Visibility == Visibility.Visible && micSession != null;
             try
             {
                 if (wantSpec && !analyzer.Running) analyzer.Start(session!.Info.Id);
@@ -130,7 +130,7 @@ namespace GraphiteCompanion
             catch (Exception ex) { SettingsStore.LogError(ex); }
 
             if (!analyzer.Running) { spectrumPath.Data = null; Array.Clear(specShown); }
-            if (!micMeter.Running) { MicMeterFill.Width = 0; MicMeterText.Text = "—"; micShownDb = -90; }
+            if (!micMeter.Running) { MicHistory.Clear(); MicMeterFill.Width = 0; MicMeterText.Text = "—"; micShownDb = -90; }
             if (analyzer.Running || micMeter.Running) visualTimer.Start(); else visualTimer.Stop();
         }
 
@@ -142,6 +142,7 @@ namespace GraphiteCompanion
                 double db = micMeter.TakePeakDb();
                 micShownDb = Math.Max(db, micShownDb - 1.5); // fast attack, slow release
                 double frac = Math.Clamp((micShownDb + 60) / 60, 0, 1);
+                MicHistory.Push(frac);
                 MicMeterFill.Width = frac * MicMeterTrack.ActualWidth;
                 MicMeterText.Text = micShownDb <= -59 ? "тишина" : $"{micShownDb:0} дБ";
             }

@@ -10,7 +10,10 @@ public static class GalleryRename
     {
         if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.EndsWith('.') || name.Length > 180 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", RegexOptions.IgnoreCase))
             throw new IOException("Введите имя без служебных символов, точки или пробела в конце (до 180 знаков).");
-        return Path.Combine(Path.GetDirectoryName(item.Path)!, name + Path.GetExtension(item.Path));
+        string path = Path.Combine(Path.GetDirectoryName(item.Path)!, name + Path.GetExtension(item.Path));
+        if (!GalleryService.IsMediaFile(path))
+            throw new IOException("Такое имя скрывает файл в галерее. Уберите начальную точку или окончание .recording / .saving.");
+        return path;
     }
     public static string Rename(string root, GalleryItem item, string name)
     {

@@ -35,7 +35,24 @@ public partial class MainWindow
                 foreach (var card in cards.OrderBy(c => c.Zone).ThenBy(c => migration.TryGetValue(c.Id, out var old) ? old.Rank : Array.IndexOf(cards, c))) saved.Blocks.Add(new() { Id = card.Id, Zone = card.Zone, Visible = migration.TryGetValue(card.Id, out var old) ? old.Visible : card.Visible });
                 foreach (var group in cards.SelectMany(c => c.Inside)) saved.Elements[group.Id] = group.Snapshot();
             }
-            var board = new SnapBoard(cards, saved, page == "Eq" ? 1.8 : 1, 1); layoutBoards[page] = board;
+            // Only update the automatic columns. Authored positions, visibility and dimensions stay intact.
+            if(!saved.Flow && saved.DesignWidth==0 && saved.Blocks.All(b=>b.Position==null&&b.Size.Width==0)){
+                saved=saved.Copy();
+                foreach(var b in saved.Blocks){
+                    if(page=="Mic"&&b.Id=="Mic.device"&&b.Zone==0)b.Zone=1;
+                    if(page=="Mic"&&(b.Id is "Mic.noise" or "Mic.pushToTalk") && b.Zone==1)b.Zone=2;
+                    if(page=="Settings")b.Zone=1;
+                    if(page=="AutoClicker"&&b.Id=="AutoClicker.launch")b.Zone=2;
+                    if(page=="AutoClicker"&&b.Id=="AutoClicker.position")b.Zone=1;
+                    if(page=="Record"&&b.Id=="Record.common"&&b.Zone==0)b.Zone=1;
+                    if(page=="Record"&&b.Id.StartsWith("Record.monitor.")&&b.Zone!=0)b.Zone=2;
+                }
+            }
+            double ratio=page switch{"Eq"=>1.86,"Mic"=>1.36,"Record"=>1.48,"Effects"=>1.14,"AutoClicker"=>1.12,_=>1};
+            if(page=="Settings"){
+                saved=saved.Copy();foreach(var b in saved.Blocks)b.Zone=1;
+            }
+            var board = new SnapBoard(cards, saved, ratio, 1){InlineEditor=true}; layoutBoards[page] = board;
             board.ModeChanged += UpdateLayoutButton;
             board.Finished += save => { if (save) { settings.CanvasLayouts[page] = board.Value; ScheduleSave(); } if (page == "Eq") DrawCurve(); };
             return board;
@@ -48,18 +65,29 @@ public partial class MainWindow
         }
         var modes = Card("Eq.modes", "Режимы", "Eq.editor", 0);
         modes.Inside.Add(new("Eq.modeButtons", "Режимы", (Panel)modes.Element, "Игры", "Музыка", "Фильмы"));
+        var modeRow=(Panel)modes.Element;
+        var modeBar=new Border{Child=modeRow,CornerRadius=new CornerRadius(13),Padding=new Thickness(4),BorderThickness=new Thickness(1)};
+        modeBar.SetResourceReference(Border.BackgroundProperty,"InsetBrush");modeBar.SetResourceReference(Border.BorderBrushProperty,"CardBorderBrush");
+        var modeCard=new CanvasCard(modes.Id,modes.Name,modeBar);
+        modeCard.Inside.AddRange(modes.Inside);
+        modeRow.SizeChanged+=(_,_)=>HkGames.Visibility=HkMusic.Visibility=HkMovies.Visibility=modeRow.ActualWidth<545?Visibility.Collapsed:Visibility.Visible;
         var eq = Card("Eq.equalizer", "Эквалайзер", "Eq.editor", 1);
-        var eqGrid = (Grid)((Border)eq.Element).Child; eqGrid.RowDefinitions[1].MinHeight = 260;
+        var eqGrid = (Grid)((Border)eq.Element).Child; eqGrid.RowDefinitions[1].MinHeight = 248;
+        PageViewport.SizeChanged+=(_,_)=>{
+            eqGrid.RowDefinitions[1].MinHeight=Math.Clamp(PageViewport.ActualHeight-336,200,530);
+            MicHistory.Height=Math.Clamp(PageViewport.ActualHeight*.20,94,208);
+            SpeakerMap.Height=Math.Clamp(PageViewport.ActualHeight-241,290,590);
+        };
         var eqActions = (WrapPanel)eqGrid.Children[2];
         eq.Inside.Add(new("Eq.actions", "Действия", CanvasParts.Wrap((StackPanel)eqActions.Children[0]), "Сбросить пресет", "Ровно", "Сравнить"));
         eq.Inside.Add(new("Eq.switches", "Отображение", CanvasParts.Wrap((StackPanel)eqActions.Children[1]), "Анализатор звука", "Защита от перегруза"));
         var presets = Card("Eq.saved", "Мои пресеты", "Eq.presets", 0, 2);
-        var presetGrid = (Grid)((Border)presets.Element).Child; presetGrid.RowDefinitions[1].MinHeight = 100;
+        var presetGrid = (Grid)((Border)presets.Element).Child; presetGrid.RowDefinitions[1].MinHeight = 52; presetGrid.RowDefinitions[1].MaxHeight=220;
         var presetActions = (StackPanel)presetGrid.Children[presetGrid.Children.Count - 1];
         presets.Inside.Add(new("Eq.presetActions", "Действия", presetActions, "Сохранение и удаление", "Обмен и поиск пресетов"));
         var pads = Card("Eq.pads", "Амбушюры", "Eq.presets", 1, 2);
         pads.Inside.Add(CanvasParts.Tail("Eq.padOptions", (StackPanel)((Border)pads.Element).Child, 1, "Тип устройства", "Материал амбушюр"));
-        PageEq.Children.Clear(); PageEq.ColumnDefinitions.Clear(); PageEq.RowDefinitions.Clear(); PageEq.Children.Add(Board("Eq", modes, eq, presets, pads));
+        PageEq.Children.Clear(); PageEq.ColumnDefinitions.Clear(); PageEq.RowDefinitions.Clear(); PageEq.Children.Add(Board("Eq", modeCard, eq, presets, pads));
 
         var device = Card("Mic.device", "Устройство и громкость", "Mic.page", 0, 0);
         device.Inside.Add(new("Mic.deviceOptions", "Устройство", (Grid)((Border)device.Element).Child, "Выбор микрофона и уровень", "Громкость и прослушивание"));
@@ -87,6 +115,11 @@ public partial class MainWindow
         var capture = Card("Record.capture", "Действия с мониторами", "Record.page", 1, 0);
         ((StackPanel)capture.Element).Children.Remove(MonitorPanel);
         var folder = Card("Record.folder", "Папка сохранения", "Record.page", 2, 0);
+        if (settings.CanvasLayouts?.ContainsKey("Record") != true && settings.ViewBlocks?.ContainsKey("Record.page") != true)
+        {
+            migration["Record.folder"] = (true, 1);
+            migration["Record.capture"] = (true, 2);
+        }
         Mount(PageRecord, Board("Record", common, capture, folder), RecStatus, RecInfo);
 
         var appearance = Card("Settings.appearance", "Оформление", "Settings.columns", 0);
@@ -94,10 +127,14 @@ public partial class MainWindow
         CanvasParts.Join(appearancePanel, 1, 2);
         appearance.Inside.Add(new("Settings.appearanceOptions", "Оформление", appearancePanel, "Тема", "Цвет интерфейса", "Свой цвет", "Фон приложения", "Картинка на фоне"));
         var behavior = Card("Settings.application", "Настройки приложения", "Settings.columns", 1, 2); behavior.Inside.Add(Old("Settings.behavior"));
-        Mount(PageSettings, Board("Settings", appearance, behavior));
+        var preferences=Board("Settings",appearance,behavior);
+        preferences.SingleColumn=true;
+        preferences.Apply(preferences.Value);
+        preferences.ModeChanged+=()=>ShowPreferences(preferences);
+        SetupPreferences(preferences,appearance,behavior,Old("Settings.behavior"));
 
         var outputEffects = Card("Effects.device", "Эффекты устройства", "Effects.page", 0, 0);
-        var channels = Card("Effects.channels", "Проверка каналов", "Effects.page", 1, 0);
+        var channels = Card("Effects.channels", "Проверка каналов", "Effects.page", 1, 1);
         // Each effect is a card, not one uneditable grid of effects.
         Mount(EffectsScroll, Board("Effects", channels), EffectsEmpty);
         SyncEffectLayout(); SyncMonitorLayout();
@@ -105,6 +142,7 @@ public partial class MainWindow
         {
             var cards = clicker.CreateCanvasCards(); var board = Board("AutoClicker", cards);
             clicker.MountCanvas(board);
+            board.ModeChanged += () => clicker.SetEditing(board.Editing);
             PageAutoClicker.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         }
     }

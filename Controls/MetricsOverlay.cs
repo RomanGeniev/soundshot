@@ -27,10 +27,13 @@ public sealed class MetricsOverlay : Window
     private readonly System.Windows.Threading.DispatcherTimer displayChange=new(){Interval=TimeSpan.FromMilliseconds(150)};
     public bool Accepted {get;private set;}
     public MonitorProfile Result=>profile.Copy();
-    public MetricsOverlay(bool edit=false)
+    internal bool GameSurface { get; }
+    public MetricsOverlay(bool edit=false, bool gameSurface=false)
     {
-        editing=edit;Title=edit?"Разместить метрики — Enter сохранить, Esc отменить":"SoundShot · Метрики";
-        WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;Topmost=true;ShowInTaskbar=edit;ShowActivated=edit;SizeToContent=SizeToContent.WidthAndHeight;
+        editing=edit;
+        GameSurface = gameSurface && !editing;
+        Title=edit?"Разместить метрики — Enter сохранить, Esc отменить":"SoundShot · Метрики";
+        WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=!GameSurface;Background=GameSurface?Brushes.Black:Brushes.Transparent;Topmost=true;ShowInTaskbar=edit;ShowActivated=edit;SizeToContent=SizeToContent.WidthAndHeight;
         fit.Child=view;fit.HorizontalAlignment=HorizontalAlignment.Left;
         view.SizeChanged+=(_,_)=>{
             if(!IsVisible||layoutPending)return;layoutPending=true;
@@ -48,11 +51,22 @@ public sealed class MetricsOverlay : Window
         SourceInitialized+=(_,_)=>
         {
             handle=new WindowInteropHelper(this).Handle;int style=GetWindowLong(handle,-20);if(!editing)style|=0x80;
-            if(!editing)style|=0x20|0x08000000;SetWindowLong(handle,-20,style);
+            if(!editing)style|=0x20|0x08000000;
+            if (GameSurface) HwndSource.FromHwnd(handle)!.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
             HwndSource.FromHwnd(handle)?.AddHook((IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)=>{
+                if (GameSurface && msg == 0x007C && w.ToInt64() == -20 && l != IntPtr.Zero)
+                {
+                    // HwndTarget may clear WS_EX_LAYERED when changing styles on a redirected window.
+                    Marshal.WriteInt32(l, 4, Marshal.ReadInt32(l, 4) | 0x80000 | 0x20 | 0x08000000);
+                    handled = true;
+                    return IntPtr.Zero;
+                }
                 if(editing&&msg==0x0201){var point=new PointI(unchecked((short)(l.ToInt64()&0xffff)),unchecked((short)((l.ToInt64()>>16)&0xffff)));using var scope=OverlayDisplay.Physical();if(ClientToScreen(h,ref point))pressedAt=point;}
                 if(msg is 0x007e or 0x02e0){displayChange.Stop();displayChange.Start();}if(!editing&&msg==0x84){handled=true;return new IntPtr(-1);}if(!editing&&msg==0x21){handled=true;return new IntPtr(3);}return IntPtr.Zero;});
+            SetWindowLong(handle,-20,GameSurface ? style | 0x80000 : style);
+            if (GameSurface) ApplyGameTransparency();
         };
+        if (GameSurface) ContentRendered += (_, _) => ApplyGameTransparency();
         displayChange.Tick+=(_,_)=>{displayChange.Stop();if(!IsVisible)return;if(start!=null)fitPending=true;else FitAndPlace();};Closed+=(_,_)=>displayChange.Stop();
         PreviewMouseLeftButtonDown+=(_,e)=>{if(!editing||IsButton(e.OriginalSource as DependencyObject)){pressedAt=null;return;}GetPhysicalCursorPos(out var p);GetWindowRect(handle,out startRect);start=pressedAt??p;pressedAt=null;CaptureMouse();e.Handled=true;};
         PreviewMouseMove+=(_,e)=>{if(start is not { } p||e.LeftButton!=MouseButtonState.Pressed)return;GetPhysicalCursorPos(out var at);SetWindowPos(handle,IntPtr.Zero,startRect.Left+at.X-p.X,startRect.Top+at.Y-p.Y,0,0,0x15);};
@@ -65,8 +79,19 @@ public sealed class MetricsOverlay : Window
     public void Apply(MonitorProfile value)
     {
         profile=value.Normalize();view.Apply(profile);
+        if (GameSurface) ApplyGameTransparency();
         FitAndPlace();
     }
+    private void ApplyGameTransparency()
+    {
+        bool clear = profile.Presentation == "Compact" || profile.BackgroundOpacity <= 0;
+        // A color key preserves the empty space between labels on the redirected surface.
+        // Native alpha is constant so the game receives mouse input anywhere in this HWND.
+        Background = new SolidColorBrush(clear ? Color.FromRgb(1, 2, 3) : (Color)ColorConverter.ConvertFromString(profile.Background));
+        if (handle != IntPtr.Zero)
+            SetLayeredWindowAttributes(handle, 0x030201, 255, clear ? 3u : 2u);
+    }
+
     private void FitAndPlace()
     {
         using var context=OverlayDisplay.Physical();
@@ -76,6 +101,36 @@ public sealed class MetricsOverlay : Window
         if(!IsVisible)Show();UpdateLayout();Place(screen);
     }
     public void Update(MetricSnapshot? snapshot,MetricHistory history)=>view.Update(snapshot,history);
+    internal static bool FullscreenOnSelectedMonitor(IntPtr foreground, string selectedMonitor)
+    {
+        if (foreground == IntPtr.Zero) return false;
+        using var scope = OverlayDisplay.Physical();
+        var origin = new PointI();
+        if (!GetClientRect(foreground, out var window) || !ClientToScreen(foreground, ref origin)) return false;
+        var screen = FindScreen(selectedMonitor).Bounds;
+        return Math.Abs(origin.X - screen.Left) <= 2 && Math.Abs(origin.Y - screen.Top) <= 2 &&
+               Math.Abs(origin.X + window.Right - screen.Right) <= 2 &&
+               Math.Abs(origin.Y + window.Bottom - screen.Bottom) <= 2;
+    }
+
+    internal void EnsureAbove(IntPtr foreground)
+    {
+        if (editing || !IsVisible || handle == IntPtr.Zero || foreground == IntPtr.Zero) return;
+        // A newly focused fullscreen window can move above an already-topmost HWND.
+        // Restore our position only if the foreground window actually precedes us in Z order.
+        var above = handle;
+        for (int i = 0; i < 128; i++)
+        {
+            above = GetWindow(above, 3 /* GW_HWNDPREV */);
+            if (above == IntPtr.Zero) return;
+            if (above != foreground) continue;
+            SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // NOMOVE | NOSIZE | NOACTIVATE
+            return;
+        }
+    }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out RectI rect);
+    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     private static Forms.Screen FindScreen(string name)=>Array.Find(Forms.Screen.AllScreens,s=>s.DeviceName==name)??Forms.Screen.PrimaryScreen??Forms.Screen.AllScreens[0];
     private void Place(Forms.Screen screen)
     {

@@ -85,7 +85,20 @@ public sealed partial class SnapBoard
             // Clamp the moving edge against the canvas while keeping its opposite
             // edge at the gesture baseline, never at the previous preview.
             double maxWidth=tile.ResizeFromLeft?right:Math.Max(1,next.DesignWidth-b.Position.X);
-            b.Size.ReferenceWidth=Math.Min(b.Size.Width,maxWidth)/b.Size.Scale;
+            double width=Math.Min(b.Size.Width,maxWidth);
+            if(InlineEditor){
+                double minimum=canvas.OverlayBoard?id switch{
+                    "music"=>560,"recording"=>455,"voice" or "sound"=>310,"volume"=>230,
+                    "apps"=>290,"output"=>205,"timer"=>270,_=>124
+                }:295;
+                width=Math.Max(width,Math.Min(maxWidth,Math.Min(minimum,originalSize.Width)));
+                // Don't shrink controls into a tiny corner inside a large hit area.
+                // Measure at the new width before constraining the moving edge.
+                tile.Element.Measure(new Size(width/b.Size.Scale,double.PositiveInfinity));
+                var floor=Math.Min(originalSize.Height,tile.Element.DesiredSize.Height*b.Size.Scale*.88);
+                b.Size.ReferenceHeight=Math.Max(b.Size.ReferenceHeight,floor/b.Size.Scale);
+            }
+            b.Size.ReferenceWidth=width/b.Size.Scale;
             if(tile.ResizeFromTop)b.Size.ReferenceHeight=Math.Min(b.Size.Height,bottom)/b.Size.Scale;
             b.Size.Normalize();
         }
@@ -100,6 +113,7 @@ public sealed partial class SnapBoard
     }
     private void NudgeBlock(string id,Vector delta)
     {
+        if(InlineEditor&&!HasPositions&&!SingleColumn&&!state.Flow){MoveSlot(id,delta);return;}
         if(SingleColumn){MoveBlockByKeyboard(id,delta.X<0||delta.Y<0?-1:1);return;}
         BeginOperation();var next=PositionedSnapshot();var b=next.Blocks.First(b=>b.Id==id);
         b.Position!.X=Math.Clamp(b.Position.X+delta.X,0,Math.Max(0,next.DesignWidth-b.Size.Width));

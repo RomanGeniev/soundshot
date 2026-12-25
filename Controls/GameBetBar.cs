@@ -47,7 +47,7 @@ public sealed class GameBetBar : StackPanel
         var body=new StackPanel();var dialog=GameUi.Dialog(this,"Размер ставки",body,350);
         body.Children.Add(GameUi.Text($"Доступно {wallet.Balance:N0} монет",13,true));var input=new TextBox{Text=stake.ToString(),FontSize=24,MaxLength=7,Margin=new Thickness(0,12,0,8),Padding=new Thickness(10)};System.Windows.Automation.AutomationProperties.SetName(input,"Сумма ставки");body.Children.Add(input);var error=GameUi.Text("От 1 до 1 000 000 монет",12,true);body.Children.Add(error);
         void Accept(){if(!long.TryParse(input.Text,out long n)||n<1||n>1_000_000||n>wallet.Balance){error.Text="Введите сумму от 1 до доступного баланса (не больше 1 000 000).";return;}Set(n);dialog.Close();}
-        var actions=new WrapPanel{Margin=new Thickness(0,12,0,0)};actions.Children.Add(GameUi.Button("Применить",Accept,true));actions.Children.Add(GameUi.Button("Отмена",dialog.Close));body.Children.Add(actions);
+        var actions=new WrapPanel{Margin=new Thickness(0,12,0,0)};actions.Children.Add(GameUi.Button("Применить",Accept,true,focusable:true));actions.Children.Add(GameUi.Button("Отмена",dialog.Close,focusable:true));body.Children.Add(actions);
         input.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){Accept();e.Handled=true;}};dialog.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};dialog.ShowDialog();
     }
 }

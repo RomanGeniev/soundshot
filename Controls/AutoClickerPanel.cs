@@ -11,7 +11,7 @@ using GraphiteCompanion.Services;
 namespace GraphiteCompanion.Controls
 {
     /// <summary>The main page and overlay edit the same saved settings and the same worker.</summary>
-    public sealed class AutoClickerPanel : UserControl
+    public sealed partial class AutoClickerPanel : UserControl
     {
         private readonly MainWindow main;
         private readonly bool compact;
@@ -40,6 +40,8 @@ namespace GraphiteCompanion.Controls
             FontSize = 13;
             SetResourceReference(ForegroundProperty, "TextBrush");
             var root = new StackPanel();
+            var selector=Selector();
+            if(compact)root.Children.Add(selector);
             if (compact)
             {
                 Width = 336;
@@ -60,10 +62,21 @@ namespace GraphiteCompanion.Controls
                 texts.Children.Add(status); texts.Children.Add(detail);
                 start.MinWidth = 150;
                 var banner = Pair(texts, start, autoRight: true);
-                root.Children.Add(Box(banner));
+                var strip=new DockPanel{Margin=new Thickness(0,0,0,14)};
+                selector.Margin=new Thickness(0,0,16,0);
+                selector.VerticalAlignment=VerticalAlignment.Center;
+                strip.Children.Add(selector);
+                var command=Box(banner);command.Margin=default;command.Padding=new Thickness(17,10,12,10);
+                strip.Children.Add(command);
+                root.Children.Add(strip);
+                strip.SizeChanged+=(_,_)=>selector.Width=strip.ActualWidth<910?231:327;
+                start.SetResourceReference(StyleProperty,"OverlayAction");
+                start.SetResourceReference(BackgroundProperty,"AccentBrush");
+                start.SetResourceReference(ForegroundProperty,"AccentSolidTextBrush");
+                start.FontWeight=FontWeights.SemiBold;start.MinHeight=41;
             }
 
-            var intervalField = Field("Интервал между повторами", WithUnit(interval, "мс"));
+            var intervalField = Field("Свой интервал", WithUnit(interval, "мс"));
             HelpTips.Set(interval, "От 10 до 3 600 000 мс. 100 мс = 10 повторов в секунду. В двойном режиме один повтор — два клика.");
             speed.Margin = new Thickness(0, -2, 0, 12);
             if (compact) speed.Visibility = Visibility.Collapsed;
@@ -106,6 +119,9 @@ namespace GraphiteCompanion.Controls
                 LayoutGroups.Add(new ViewLayoutGroup("AutoClicker.left", "Слева", left, "Клики", "Управление"));
                 LayoutGroups.Add(new ViewLayoutGroup("AutoClicker.right", "Справа", right, "Повторы", "Позиция"));
             }
+            clickSurface = editable;
+            holdSurface = BuildHold();
+            root.Children.Add(holdSurface);
             root.Children.Add(editable);
             if (compact)
             {
@@ -127,21 +143,24 @@ namespace GraphiteCompanion.Controls
             foreach (var box in new[] { interval, count, delay, x, y, duration }) box.TextChanged += (_, _) => { if (!syncing) Commit(); };
             foreach (var combo in new[] { button, clickType, repeat, position, mode, timeLimit }) combo.SelectionChanged += (_, _) => { if (!syncing) Commit(); };
             indicator.Click += (_, _) => { if (!syncing) Commit(); };
-            start.Click += (_, _) => { if (main.AutoClickerState.Running || Commit()) main.ToggleAutoClicker(); Refresh(); };
-            key.Click += (_, _) =>
+            start.Click += (_, _) => { if (main.AutoClickerState.Running || (main.AutoClickerOptions.HoldEnabled ? CommitHold() : Commit())) main.ToggleAutoClicker(); Refresh(); };
+            foreach (var trigger in new[] { key, holdTrigger })
+            {
+            trigger.Click += (_, _) =>
             {
                 if (recording) { EndRecording(); return; }
                 if (!main.BeginAutoClickerKeyRecording(this)) { ShowError("Сначала закройте другой редактор горячих клавиш."); return; }
                 recording = true;
-                key.Content = "Нажмите клавишу…";
-                key.Focus();
-                HelpTips.Set(key, "Нажмите F-клавишу или сочетание с Ctrl, Alt, Shift. Esc — отмена.");
+                trigger.Content = "Нажмите клавишу…";
+                trigger.Focus();
+                HelpTips.Set(trigger, "Нажмите F-клавишу или сочетание с Ctrl, Alt, Shift. Esc — отмена.");
             };
-            key.PreviewKeyDown += RecordKey;
-            key.LostKeyboardFocus += (_, _) => { if (recording) EndRecording(); };
+            trigger.PreviewKeyDown += RecordKey;
+            trigger.LostKeyboardFocus += (_, _) => { if (recording) EndRecording(); };
+            }
             pick.Click += (_, _) =>
             {
-                if (pickSeconds > 0) { CancelPick(); return; }
+                if (pickSeconds > 0) { CancelPick(); Commit(); return; }
                 main.StopAutoClicker();
                 pickSeconds = 3; pick.Content = "Наведите курсор · 3 с";
                 main.SetAutoClickerEditorValid(this, false);
@@ -179,7 +198,17 @@ namespace GraphiteCompanion.Controls
             };
             string[][] names = { new[] { "Интервал и задержка", "Кнопка и тип клика" }, new[] { "Режим запуска", "Горячая клавиша", "Индикатор" }, new[] { "Количество повторов", "Ограничение времени" }, new[] { "Режим позиции", "Координаты", "Выбор точки" } };
             for (int i = 0; i < result.Length; i++) {
-                var body = (StackPanel)((StackPanel)((Border)result[i].Element).Child).Children[1];
+                // The page editor reparents each card out of the original settings panel.
+                result[i].Element.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = editable });
+                var surface=(Border)result[i].Element;
+                var shell=(StackPanel)surface.Child;
+                var body=(StackPanel)shell.Children[1];
+                var heading=(TextBlock)shell.Children[0];
+                heading.Text=new[]{"Действие мыши","Запуск и остановка","Ограничения","Точка клика"}[i];
+                if(i==0){
+                    surface.SetResourceReference(Border.BackgroundProperty,"StudioOutputBrush");
+                    shell.Children.Insert(1,MouseOptions());
+                }
                 if (i == 0) CanvasParts.Join(body, 0, 2);
                 if (i == 1) CanvasParts.Join(body, 1, 2);
                 result[i].Inside.Add(new ViewLayoutGroup(result[i].Id + ".elements", "Элементы", body, names[i]));
@@ -191,8 +220,13 @@ namespace GraphiteCompanion.Controls
             editable.Children.Clear();
             var root = (StackPanel)Content; var children = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Cast<UIElement>(root.Children)); root.Children.Clear();
             var dock = new DockPanel();
-            foreach (var child in children) if (child != editable) { DockPanel.SetDock(child, child == error ? Dock.Bottom : Dock.Top); dock.Children.Add(child); }
-            dock.Children.Add(board); Content = dock;
+            foreach (var child in children) if (child != editable && child != holdSurface) { DockPanel.SetDock(child, child == error ? Dock.Bottom : Dock.Top); dock.Children.Add(child); }
+            var host = new Grid();
+            clickSurface = board;
+            board.Visibility = main.AutoClickerOptions.HoldEnabled ? Visibility.Collapsed : Visibility.Visible;
+            host.Children.Add(board);
+            host.Children.Add(holdSurface);
+            dock.Children.Add(host); Content = dock;
         }
 
         private void CancelPick()
@@ -202,8 +236,10 @@ namespace GraphiteCompanion.Controls
         }
         private void EndRecording()
         {
-            if (!recording) return;
-            recording = false; main.EndAutoClickerKeyRecording(this); Refresh();
+            if (!recording && !adding) return;
+            adding = recording = false;
+            addKey.Content = "+  Добавить";
+            main.EndAutoClickerKeyRecording(this); ShowError(null); Refresh();
         }
         private void RecordKey(object sender, KeyEventArgs e)
         {
@@ -268,11 +304,16 @@ namespace GraphiteCompanion.Controls
                 button.SelectedIndex = (int)options.Button; clickType.SelectedIndex = options.DoubleClick ? 1 : 0;
                 repeat.SelectedIndex = options.Limited ? 1 : 0; position.SelectedIndex = options.FixedPosition ? 1 : 0;
                 count.IsEnabled = options.Limited; x.IsEnabled = y.IsEnabled = options.FixedPosition;
+                LoadHold(options);
                 shown = options; syncing = false;
                 main.SetAutoClickerEditorValid(this, pickSeconds == 0);
                 ShowError(null);
             }
             var state = main.AutoClickerState;
+            if(!compact){
+                start.SetResourceReference(BackgroundProperty,state.Running?"MutedBgBrush":"AccentBrush");
+                start.SetResourceReference(ForegroundProperty,state.Running?"MutedFgBrush":"AccentSolidTextBrush");
+            }
             double seconds = Math.Max(0, (state.StartsAt - DateTimeOffset.UtcNow).TotalSeconds);
             status.Text = !state.Running ? (state.Completed > 0 ? "Остановлен" : "Готов к запуску") : seconds > 0 ? $"Старт через {Math.Ceiling(seconds):0} с" : state.WaitingForTarget ? (options.FixedPosition ? "Точка находится в окне SoundShot" : "Наведите курсор вне SoundShot") : "Автокликер работает";
             status.SetResourceReference(TextBlock.ForegroundProperty, state.Running ? "AccentBrush" : "TextBrush");
@@ -282,12 +323,35 @@ namespace GraphiteCompanion.Controls
             if (compact) status.Margin = new Thickness(0, 0, 0, detail.Visibility == Visibility.Collapsed ? 12 : 0);
             if (!recording)
             {
-                key.Content = main.HotkeyLabel("autoclicker");
+                holdTrigger.Content = key.Content = main.HotkeyLabel("autoclicker");
                 HelpTips.Set(key, "Нажмите и задайте клавишу запуска / остановки. По умолчанию F6. Esc отменяет ввод.");
             }
+            holdBody.IsEnabled = !state.Running;
+            mouseMode.IsEnabled = holdMode.IsEnabled = !state.Running && !editingCanvas;
             editable.IsEnabled = !state.Running;
+            key.IsEnabled = !state.Running;
             start.Content = state.Running ? "Остановить" : options.HoldToRun ? "Удерживайте " + main.HotkeyLabel("autoclicker") : "Запустить";
             start.IsEnabled = state.Running || !options.HoldToRun;
+            if (options.HoldEnabled)
+            {
+                string label = HoldKeys.Label(options.HeldKeys);
+                var conflict = main.HoldConflict(options.HeldKeys);
+                status.Text = !state.Running ? "Автозажим" : state.Holding ? "Зажато · " + label :
+                    $"Перейдите в нужное окно · {Math.Ceiling(seconds):0} с";
+                detail.Text = conflict ?? state.Error ?? (state.Running ? "Esc — отпустить кнопки" :
+                    $"{label}   ·   {main.HotkeyLabel("autoclicker")} — запуск в игре   ·   Esc — стоп");
+                if (state.Running && state.RemainingSeconds is double remaining) detail.Text += $"  ·  ещё {Math.Ceiling(remaining):0} с";
+                detail.Visibility = Visibility.Visible;
+                detail.SetResourceReference(TextBlock.ForegroundProperty, conflict != null || state.Error != null ? "WarnBrush" : "SubTextBrush");
+                if (conflict != null && !state.Running) start.IsEnabled = false;
+                if (!state.Running && !options.HoldToRun) start.Content = "Зажать через " + Math.Max(3, (int)Math.Ceiling(options.StartDelayMs/1000d)) + " с";
+                HelpTips.Set(start,"Переключитесь в нужное окно до конца отсчёта. В игре можно сразу нажать горячую клавишу.");
+            }
+            else
+            {
+                detail.SetResourceReference(TextBlock.ForegroundProperty, state.Error != null ? "WarnBrush" : "SubTextBrush");
+                HelpTips.Set(start,"Автокликер не нажимает по окнам SoundShot. Esc останавливает клики.");
+            }
             AutomationProperties.SetName(start, state.Running ? "Остановить автокликер" : "Запустить автокликер");
             speed.Text = options.IntervalMs < 1000 ? $"{1000d / options.IntervalMs:0.#} повторов в секунду" : $"Один повтор каждые {options.IntervalMs / 1000d:0.###} с";
             pointSummary.Text = options.FixedPosition ? $"Точка: {options.X}, {options.Y}  ·  задержка {options.StartDelayMs / 1000d:0.###} с" : $"За курсором  ·  задержка {options.StartDelayMs / 1000d:0.###} с";
@@ -327,15 +391,54 @@ namespace GraphiteCompanion.Controls
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = autoRight ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+            // The layout editor can move each field independently. Carry the
+            // gutter with the fields when the original grid is reparented.
+            if (left is StackPanel && right is StackPanel)
+            {
+                grid.ColumnDefinitions[1].Width = new GridLength(0);
+                left.Margin = new Thickness(left.Margin.Left, left.Margin.Top, 6, left.Margin.Bottom);
+                right.Margin = new Thickness(6, right.Margin.Top, right.Margin.Right, right.Margin.Bottom);
+            }
             grid.Children.Add(left); Grid.SetColumn(right, 2); grid.Children.Add(right); return grid;
         }
         private static FrameworkElement WithUnit(FrameworkElement editor, string unit) => Pair(editor, Text(unit, 12, true), autoRight: true);
+        private FrameworkElement MouseOptions()
+        {
+            var panel=new DockPanel{Margin=new Thickness(0,0,0,14)};
+            var pointer=new Grid{Width=68,Height=88,Margin=new Thickness(0,0,20,0)};
+            var frame=new Border{CornerRadius=new CornerRadius(30),BorderThickness=new Thickness(2)};
+            frame.SetResourceReference(Border.BorderBrushProperty,"AccentBorderBrush");frame.SetResourceReference(Border.BackgroundProperty,"InsetBrush");pointer.Children.Add(frame);
+            var keys=new Button[3];
+            for(int i=0;i<3;i++){
+                var cap=new Button{Width=i==2?10:21,Height=i==2?23:34,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=i==0?HorizontalAlignment.Left:i==1?HorizontalAlignment.Right:HorizontalAlignment.Center,Margin=new Thickness(6,i==2?12:9,6,0),ToolTip=new[]{"Левая","Правая","Средняя"}[i]+" кнопка мыши"};
+                int index=i;
+                cap.SetResourceReference(StyleProperty,"OverlayAction");cap.Click+=(_,_)=>button.SelectedIndex=index;
+                AutomationProperties.SetName(cap,(string)cap.ToolTip);
+                keys[i]=cap;pointer.Children.Add(cap);
+            }
+            void Paint(){
+                for(int i=0;i<3;i++)keys[i].SetResourceReference(BackgroundProperty,i==button.SelectedIndex?"AccentBrush":"TrackBrush");
+            }
+            Paint();button.SelectionChanged+=(_,_)=>Paint();
+            panel.Children.Add(pointer);
+            var presets=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            presets.Children.Add(Text("Интервал между кликами",13,true));
+            var choices=new WrapPanel{Margin=new Thickness(0,9,0,0)};
+            foreach(int ms in new[]{10,50,100,500}){
+                var choice=ActionButton(ms+" мс");choice.Margin=new Thickness(0,0,6,4);choice.Padding=new Thickness(10,6,10,6);
+                choice.Click+=(_,_)=>interval.Text=ms.ToString(CultureInfo.InvariantCulture);
+                void Mark()=>choice.SetResourceReference(ForegroundProperty,interval.Text==ms.ToString(CultureInfo.InvariantCulture)?"AccentBrush":"TextBrush");
+                interval.TextChanged+=(_,_)=>Mark();Mark();choices.Children.Add(choice);
+            }
+            presets.Children.Add(choices);panel.Children.Add(presets);
+            return panel;
+        }
         private static Border Box(FrameworkElement child, string? title = null)
         {
             var stack = new StackPanel();
-            if (title != null) { var heading = Text(title, 11, true); heading.FontWeight = FontWeights.SemiBold; heading.Margin = new Thickness(0, 0, 0, 10); stack.Children.Add(heading); }
+            if (title != null) { var heading = Text(title=="УПРАВЛЕНИЕ"?"Запуск и остановка":title, 17); heading.FontWeight = FontWeights.SemiBold; heading.Margin = new Thickness(0, 0, 0, 10); stack.Children.Add(heading); }
             stack.Children.Add(child);
-            var border = new Border { Child = stack, CornerRadius = new CornerRadius(14), Padding = new Thickness(16), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 12) };
+            var border = new Border { Child = stack, CornerRadius = new CornerRadius(19), Padding = new Thickness(19), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 3) };
             border.SetResourceReference(Border.BackgroundProperty, "CardBrush"); border.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush"); return border;
         }
     }

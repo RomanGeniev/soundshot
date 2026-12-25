@@ -25,7 +25,23 @@ public sealed partial class OverlayWindow
     private string? loadedImage;
     private MusicPlacementEditor? musicPlacementEditor;
     private readonly BackgroundPicture backgroundPicture = new();
-    private CanvasLayout Composition() => layout.Composition?.Copy() ?? new() { Blocks = layout.Blocks.Select(b => new CanvasBlock { Id = b.Id, Zone = b.Zone, Visible = b.Visible }).ToList() };
+    private CanvasLayout Composition()
+    {
+        if(layout.Composition!=null)return layout.Composition.Copy();
+        var result=new CanvasLayout { Blocks=layout.Blocks.Select(b=>new CanvasBlock{Id=b.Id,Zone=b.Zone,Visible=b.Visible}).ToList() };
+        ArrangeStudio(result);
+        return result;
+    }
+    private static void ArrangeStudio(CanvasLayout result)
+    {
+        result.DesignWidth=0;result.Flow=false;
+        var ids=new[]{"output","sound","volume","apps","voice","timer","music","recording"};
+        result.Blocks=result.Blocks.OrderBy(b=>Array.IndexOf(ids,b.Id) is int rank && rank>=0?rank:999).ToList();
+        foreach(var b in result.Blocks){
+            b.Zone=b.Id switch{"output" or "sound" or "volume"=>1,"voice" or "apps" or "timer"=>2,"music" or "recording"=>0,_=>b.Zone};
+            b.Position=null;b.Size=new();
+        }
+    }
     private void RememberComposition()
     {
         layout.Composition = overlayBoard.Value;
@@ -42,12 +58,13 @@ public sealed partial class OverlayWindow
             return group;
         }
         blocks["music"] = nowPlaying;
-        blocks["sound"] = Group("ЗВУК", modeBox, customTitle, customBox, eqRow);
+        blocks["sound"] = Group("РЕЖИМ ЗВУКА", modeBox, customTitle, customBox, eqRow);
         blocks["volume"] = Group("ГРОМКОСТЬ", volRow);
         blocks["voice"] = Group("", voiceCard);
-        blocks["output"] = Group("КУДА ИДЁТ ЗВУК", outputButton, outputPopup);
-        blocks["recording"] = Group("ЗАПИСЬ ЭКРАНА", recRow);
+        blocks["output"] = Group("АУДИОВЫХОД", outputButton, outputPopup);
+        blocks["recording"] = Group("", recRow);
         blocks["timer"] = timerCard;
+        System.Windows.Automation.AutomationProperties.SetName(appsScroll,"Список всех программ");
         blocks["apps"] = Group("ГРОМКОСТЬ ПРОГРАММ", appsScroll);
         noteText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         blocks["note"] = Group("МОЯ ЗАМЕТКА", noteText);
@@ -56,6 +73,7 @@ public sealed partial class OverlayWindow
         blocks["image"] = Group("МОЯ КАРТИНКА", imageSurface);
         var cards = OverlayLayout.Catalog.Select(c => new CanvasCard(c.Id, c.Name, blocks[c.Id], c.Zone, c.Visible)).ToDictionary(c => c.Id);
         cards["music"].Inside.Add(nowPlaying.LayoutButtons);
+        cards["music"].InsideLabel="Кнопки плеера";
         cards["music"].Options=musicPlacementEditor=new MusicPlacementEditor(layout.MusicButtons,value=>{if(!IsLayoutEditing)return;layout.MusicButtons=value;nowPlaying.PlaceButtons(value);});
         cards["sound"].Inside.Add(new("Overlay.modes", "Режимы", (Panel)modeBox.Child, "Игры", "Музыка", "Фильмы"));
         cards["sound"].Inside.Add(new("Overlay.eq", "Эквалайзер", eqRow, "Включить эквалайзер", "Сравнить"));
@@ -72,15 +90,22 @@ public sealed partial class OverlayWindow
         var timerRow = (StackPanel)timerBody.Children[1]; timerRow.Children.RemoveAt(1);
         cards["timer"].Inside.Add(new("Overlay.timer", "Таймер", CanvasParts.Wrap(timerRow), "Минуты", "Секунды", "Пуск / пауза", "Сбросить"));
         cards["note"].Options = NoteOptions(); cards["note"].InsideLabel="Текст заметки"; cards["image"].Options = ImageOptions(); cards["image"].InsideLabel="Картинка";
-        overlayBoard = new SnapBoard(cards.Values, Composition());
+        overlayBoard = new SnapBoard(cards.Values, Composition()){InlineEditor=true,DefaultArrangement=ArrangeStudio};
+        overlayBoard.StyleOverlayCards();
+        overlayBoard.AddActions.Add(("Раскладка студии",()=>overlayBoard.Rearrange(ArrangeStudio)));
         overlayBoard.AddActions.Add(("＋ Заметку",AddNote));
         overlayBoard.AddActions.Add(("＋ Картинки…",AddPictures));
         overlayBoard.ModeChanged += () => { RefreshTimerVisibility(); };
         overlayBoard.Finished += save => {
-            if (save) { RememberComposition(); PruneAttachments(); main.SaveOverlayLayout(layout); }
+            if (save) {
+                RememberComposition(); PruneAttachments(); main.SaveOverlayLayout(layout);
+                if(beforeEditing?.Blocks.Any(b=>b.Id=="timer"&&!b.Visible)==true&&
+                   layout.Blocks.Any(b=>b.Id=="timer"&&b.Visible)&&!main.CountdownTimer.IsShown)
+                    main.CountdownTimer.ToggleVisibility();
+            }
             else if (beforeEditing != null) ApplyLayout(beforeEditing);
             beforeEditing = null; RefreshTimerVisibility();
-            if (hwnd != IntPtr.Zero) SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000);
+            if (!interactivePointer && hwnd != IntPtr.Zero) SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000);
         };
     }
 
@@ -91,11 +116,14 @@ public sealed partial class OverlayWindow
         overlayBoard.Apply(Composition());
         ApplyAppearance();
     }
+    private bool UseDefaultImage=>!layout.PlainBackground&&layout.BackgroundImagePath.Length==0&&layout.BackgroundColor.Length==0;
+    private string OverlayImage=>UseDefaultImage?main.DefaultOverlayImage:layout.BackgroundImagePath;
+    private double OverlayImageOpacity=>UseDefaultImage?.66:layout.BackgroundImageOpacity;
     private void ApplyAppearance()
     {
         if(layout.BackgroundColor.Length>0)Background=new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(layout.BackgroundColor));
-        else SetResourceReference(BackgroundProperty,"CardBrush");
-        backgroundPicture.Apply(layout.BackgroundImagePath,layout.BackgroundImageOpacity);
+        else SetResourceReference(BackgroundProperty,"BgBrush");
+        backgroundPicture.Apply(OverlayImage,OverlayImageOpacity);
         nowPlaying.PlaceButtons(layout.MusicButtons);
         footer.Visibility = layout.Footer ? Visibility.Visible : Visibility.Collapsed;
         noteText.Text = string.IsNullOrWhiteSpace(layout.Note) ? "Ваша заметка — выберите этот блок и нажмите «Текст заметки»" : layout.Note;
@@ -186,7 +214,7 @@ public sealed partial class OverlayWindow
     private void ToggleLayoutTimer()
     {
         var block = layout.Blocks.First(x => x.Id == "timer");
-        if (!block.Visible) { block.Visible = true; if (layout.Composition != null) layout.Composition.Blocks.First(x => x.Id == "timer").Visible = true; ApplyLayout(layout); main.SaveOverlayLayout(layout); if (!main.CountdownTimer.IsShown) main.CountdownTimer.ToggleVisibility(); }
+        if (!block.Visible) { block.Visible = true; if (layout.Composition != null) layout.Composition.Blocks.Where(x => x.Id == "timer").ToList().ForEach(item=>item.Visible=true); ApplyLayout(layout); main.SaveOverlayLayout(layout); if (!main.CountdownTimer.IsShown) main.CountdownTimer.ToggleVisibility(); }
         else main.CountdownTimer.ToggleVisibility();
     }
     private void RememberLayoutPosition()

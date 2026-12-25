@@ -80,17 +80,12 @@ namespace GraphiteCompanion.Controls
             recording = null;
             SetMessage(note, error: false);
             list.Children.Clear();
-            string? group = null;
-            foreach (var d in main.HotkeyDefs)
+            foreach (var group in main.HotkeyDefs.GroupBy(d => d.Group))
             {
-                if (d.Group != group)
-                {
-                    group = d.Group;
-                    var g = new TextBlock { Text = group.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 16, 0, 6) };
-                    g.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
-                    list.Children.Add(g);
-                }
-                list.Children.Add(Row(d));
+                var g = new TextBlock { Text = group.Key.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 16, 0, 6) };
+                g.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
+                list.Children.Add(g);
+                foreach (var d in group) list.Children.Add(Row(d));
             }
         }
 
@@ -114,8 +109,8 @@ namespace GraphiteCompanion.Controls
                 Fill(null);                       // cancels a previous recording
                 recording = d;
                 var b = FindButton(d);
-                if (b != null) b.Content = "Нажмите клавиши…  (Esc — отмена)";
-                SetMessage("Нажмите новое сочетание, например Ctrl + Alt + K.", error: false);
+                if (b != null) { b.Content = "Нажмите клавиши…"; b.Focus(); }
+                SetMessage("Нажмите новое сочетание. Esc — отмена.", error: false);
             };
             buttons[d.Id] = key;
             Grid.SetColumn(key, 1);
