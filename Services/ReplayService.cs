@@ -73,7 +73,7 @@ namespace GraphiteCompanion.Services
         private Task? recordStopTask;
         private long cachedBufferBytes, bufferSizeCheckedAt;
         internal int BufferedSeconds => AvailableSeconds();
-        internal bool HasNewFrames => bufferProgress?.HasFrames == true;
+        internal ReplayRecovery Recovery { get; } = new();
         internal string? AudioWarning => bufferAudio?.Warning;
         internal bool BufferMatches(RecordOptions options) => BufferRunning && activeRing != null &&
             (activeRing.Options with { CaptureAdapter = 0, CaptureOutput = 0, GraphicsCapture = false, Folder = options.Folder }) == options;
@@ -89,7 +89,10 @@ namespace GraphiteCompanion.Services
         public static Encoder Detected => detected;
         public bool BufferRunning => bufferProc is { HasExited: false };
         public bool Recording => recordProc is { HasExited: false };
-        internal bool HasBufferSession => bufferProc != null;
+        internal bool HasBufferSession => bufferProc != null || BufferStopping;
+        internal bool BufferStopping => bufferStop != null;
+        internal bool OwnsBufferMonitor(IntPtr handle) =>
+            (closingRing ?? activeRing)?.Options.Monitor == handle;
         internal bool HasRecordingSession => recordProc != null;
         internal bool CanSaveReplay => history.Count != 0 || (activeRing != null && RingReady(activeRing));
         internal bool BufferReceivingFrames => BufferRunning && bufferProgress?.ReceivingFrames(Environment.TickCount64) == true;
@@ -100,11 +103,29 @@ namespace GraphiteCompanion.Services
         internal sealed class CaptureProgress(long started)
         {
             private long frames;
+            private long firstFrame;
             private long lastFrame = started;
+            private volatile ReplayRecovery.Fault fault;
+            private TaskCompletionSource? errorsDone;
+            internal ReplayRecovery.Fault Fault => fault;
+            internal bool Stable => HasFrames && Interlocked.Read(ref lastFrame) - Interlocked.Read(ref firstFrame) >= 90_000
+                && DurationSeconds >= 90;
+
+            internal void BeginErrors() => errorsDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal void ObserveError(string? line)
+            {
+                if (line == null) { errorsDone?.TrySetResult(); return; }
+                // The following lines often say only "Generic error in an external library".
+                if (fault == ReplayRecovery.Fault.Unknown) fault = ReplayRecovery.Classify(line);
+            }
+            internal void DrainErrors() => errorsDone?.Task.Wait(250);
+
             private long mediaTimeUs;
             public int DurationSeconds => (int)Math.Max(0, Interlocked.Read(ref mediaTimeUs) / 1_000_000);
 
-            public bool HasFrames => Interlocked.Read(ref frames) > 0;
+            internal long Frames => Interlocked.Read(ref frames);
+            internal long IdleMs(long now) => Math.Max(0, now - Interlocked.Read(ref lastFrame));
+            public bool HasFrames => Frames > 0;
             public bool ReceivingFrames(long now) => HasFrames && now - Interlocked.Read(ref lastFrame) < 5000;
 
             public void Observe(string? line, long now)
@@ -115,6 +136,7 @@ namespace GraphiteCompanion.Services
                 if (line == null || !line.StartsWith("frame=", StringComparison.Ordinal) ||
                     !long.TryParse(line.AsSpan(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out long count) ||
                     count <= frames) return;
+                if (!HasFrames) Interlocked.Exchange(ref firstFrame, now);
                 Interlocked.Exchange(ref lastFrame, now);
                 Interlocked.Exchange(ref frames, count);
             }
@@ -123,7 +145,7 @@ namespace GraphiteCompanion.Services
             {
                 // Desktop Duplication repeats static frames. Foreground focus and mouse
                 // input have no bearing on whether this capture is healthy.
-                return now - Interlocked.Read(ref lastFrame) >= (HasFrames ? 6000 : 15000);
+                return IdleMs(now) >= (HasFrames ? 6000 : 15000);
             }
         }
 
@@ -142,7 +164,17 @@ namespace GraphiteCompanion.Services
             public bool Incomplete;
         }
 
-        internal bool BufferStalled(long now, bool interacting) => bufferAudio?.Failed == true || bufferProgress?.Stalled(now, interacting) == true;
+        internal string? RecoveryReason(long now, IntPtr? monitor, Size size)
+        {
+            if (bufferProc == null) return null;
+            if (monitor == null) return "экран отключён";
+            if (!BufferMatches(monitor.Value, size)) return "изменился экран или его разрешение";
+            if (!BufferRunning) return "FFmpeg уже завершился";
+            if (bufferAudio?.Failed == true) return "прервалась передача звука в FFmpeg";
+            if (bufferProgress?.Stalled(now, false) != true) return null;
+            return bufferProgress.HasFrames ? "перестали поступать кадры" : "нет первого кадра";
+        }
+
         internal bool RecordingStalled(long now, bool interacting) => recordAudio?.Failed == true || recordProgress?.Stalled(now, interacting) == true;
 
         public static string EncoderName(Encoder e) => e switch
@@ -271,7 +303,14 @@ namespace GraphiteCompanion.Services
             job.Add(p); // ffmpeg dies together with SoundShot, even on a crash
             try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
             string log = Path.Combine(SettingsStore.Folder, logName);
-            p.ErrorDataReceived += (_, e) => { if (e.Data != null) { LastError = e.Data; try { File.AppendAllText(log, e.Data + "\n"); } catch { } } };
+            progress.BeginErrors();
+            p.ErrorDataReceived += (_, e) =>
+            {
+                progress.ObserveError(e.Data);
+                if (e.Data == null) return;
+                LastError = e.Data;
+                try { File.AppendAllText(log, e.Data + "\n"); } catch { }
+            };
             p.BeginErrorReadLine();
             p.OutputDataReceived += (_, e) => progress.Observe(e.Data, Environment.TickCount64);
             p.BeginOutputReadLine();
@@ -294,8 +333,9 @@ namespace GraphiteCompanion.Services
         public void StartBuffer(RecordOptions o, bool preserve = false)
         {
             ObjectDisposedException.ThrowIf(disposalStarted, this);
+            if (HasBufferSession) throw new InvalidOperationException("Предыдущий повтор ещё не завершён.");
             o = BindCapture(o);
-            StopBuffer(preserve);
+            if (!preserve) ClearHistory();
             LastError = null;
             if (!ringInitialized)
             {
@@ -322,6 +362,7 @@ namespace GraphiteCompanion.Services
                           $" -flush_packets 1 \"{Path.Combine(directory, "seg%04d.ts")}\"";
             bufferProgress = new CaptureProgress(Environment.TickCount64);
             bufferProc = Launch(args, bufferAudio, $"replay-{logSuffix}.log", bufferProgress);
+            QueueReplayLog($"запуск PID={bufferProc.Id} метод={(o.GraphicsCapture ? "gfxcapture" : "ddagrab")} кодировщик={Codec}");
             }
             catch
             {
@@ -331,18 +372,167 @@ namespace GraphiteCompanion.Services
             }
         }
 
-        public void StopBuffer(bool preserve = false)
+        // Dispatcher-owned state. A worker owns the old process and audio until
+        // exit. Never hand it a mutable live ring or a list used by a snapshot.
+        private const int ReplayExitGraceMs = 3000;
+        private Task<(Process? Pending, ReplayRing? Saved)>? bufferStop;
+        private ReplayRing? closingRing;
+        private (CaptureProgress Progress, bool Failed)? recoveryStop;
+        private static readonly object replayLogLock = new();
+
+        private void QueueReplayLog(string message)
         {
-            bool withAudio = activeRing?.Options.HasAudio == true;
-            StopProcessAsync(DetachProcess(ref bufferProc, bufferAudio), withAudio, preserve ? 250 : 1500).GetAwaiter().GetResult();
+            var when = DateTimeOffset.Now;
+            _ = Task.Run(() => LogReplay(when, message));
+        }
+
+        private void LogReplay(DateTimeOffset when, string message)
+        {
+            try
+            {
+                lock (replayLogLock)
+                {
+                    Directory.CreateDirectory(SettingsStore.Folder);
+                    string file = Path.Combine(SettingsStore.Folder, "replay-events.log");
+                    if (File.Exists(file) && new FileInfo(file).Length >= 512 * 1024)
+                        File.Move(file, file + ".1", true);
+                    File.AppendAllText(file, $"{when:O} [{logSuffix}] {message}{Environment.NewLine}");
+                }
+            }
+            catch { } // An unwritable log must never prevent stopping the encoder.
+        }
+
+        internal void RecoverBuffer(string reason, bool sameDisplay)
+        {
+            // On a display change the last stderr line may still be in transit.
+            // Retain this session until the worker has drained it.
+            if (bufferProgress != null) recoveryStop = (bufferProgress, sameDisplay || !BufferRunning);
+            StopBuffer(preserve: true, reason: reason);
+        }
+
+        internal void ReplayStartFailed() =>
+            ScheduleRecovery(Recovery.UseGraphicsCapture, false, ReplayRecovery.Fault.Unknown);
+
+        private void ScheduleRecovery(bool graphics, bool stable, ReplayRecovery.Fault fault)
+        {
+            int delay = Recovery.Failed(Environment.TickCount64, graphics, stable, fault);
+            QueueReplayLog($"следующая_попытка_с={delay} метод={(Recovery.UseGraphicsCapture ? "gfxcapture" : "ddagrab")} признак={fault}");
+        }
+
+        public void StopBuffer(bool preserve = false, string reason = "повторы выключены")
+        {
+            if (bufferStop == null && bufferProc is { } proc)
+            {
+                var audio = bufferAudio;
+                var progress = bufferProgress;
+                closingRing = activeRing;
+                bool withAudio = closingRing?.Options.HasAudio == true;
+                bufferAudio = null;
+                bufferProc = null;
+                bufferProgress = null;
+                long now = Environment.TickCount64;
+                var when = DateTimeOffset.Now;
+                string detail = $"остановка PID={proc.Id} причина={reason} кадров={progress?.Frames ?? 0} " +
+                    $"без_кадров_мс={progress?.IdleMs(now) ?? 0} ввод={(withAudio ? "EOF" : "q")}";
+                var snapshot = preserve && closingRing != null
+                    ? new ReplayRing(closingRing.Directory, closingRing.Options) : null;
+                bufferStop = Task.Run(() =>
+                {
+                    var pending = StopReplayProcess(proc, audio, withAudio, when, detail, progress);
+                    return (pending, pending == null ? ReadFinalSegments(snapshot) : null);
+                });
+            }
+            // While preserving, completed segments stay available to the picker.
+            // A subsequent explicit disable wins even if recovery is in progress.
+            if (!preserve)
+            {
+                recoveryStop = null;
+                Recovery.Reset();
+                if (bufferStop == null) ReleaseRing(activeRing);
+                activeRing = null;
+                ClearHistory();
+                bufferSizeCheckedAt = 0;
+            }
+        }
+
+        private Process? StopReplayProcess(Process proc, RecordingAudio? audio, bool withAudio,
+                                           DateTimeOffset when, string detail, CaptureProgress? progress)
+        {
+            var timer = Stopwatch.StartNew();
+            int pid = proc.Id;
+            string result = "уже завершён";
+            bool exited = false;
+            try
+            {
+                try { audio?.RemoveOutput(proc.StandardInput.BaseStream); } catch { }
+                if (!proc.HasExited)
+                {
+                    RequestProcessExit(proc, withAudio);
+                    result = "штатный выход";
+                }
+                LogReplay(when, detail);
+                // Wait on the process handle, not on completion of stderr callbacks.
+                if (!proc.WaitForExit(ReplayExitGraceMs) && !proc.HasExited)
+                {
+                    result = "принудительная остановка после тайм-аута";
+                    try { proc.Kill(true); }
+                    catch (Exception ex) { result = "ошибка остановки " + ex.GetType().Name; }
+                    proc.WaitForExit(1000);
+                }
+                exited = proc.HasExited;
+                string code = exited ? proc.ExitCode.ToString(CultureInfo.InvariantCulture) : "выход не подтверждён";
+                if (result == "штатный выход" && exited && proc.ExitCode != 0) result = "выход с ошибкой";
+                if (exited) progress?.DrainErrors();
+                LogReplay(DateTimeOffset.Now, $"PID={pid} {result} мс={timer.ElapsedMilliseconds} код={code} признак={progress?.Fault}");
+            }
+            catch (Exception ex)
+            {
+                LogReplay(DateTimeOffset.Now, $"PID={pid} ошибка ожидания {ex.GetType().Name} мс={timer.ElapsedMilliseconds}");
+            }
+            finally
+            {
+                DropAudio(ref audio);
+                if (exited) proc.Dispose();
+            }
+            // Keep ownership even when Windows refused the fallback termination.
+            return exited ? null : proc;
+        }
+
+        // Called from the existing one-second dispatcher tick, also on shutdown.
+        // No delayed callback can restart a deselected screen or stale settings.
+        internal void FinishBufferStop()
+        {
+            if (bufferStop is not { IsCompletedSuccessfully: true } finished) return;
+            var (pending, saved) = finished.Result;
+            if (pending != null)
+            {
+                if (!pending.HasExited && !disposalStarted) return;
+                if (pending.HasExited) QueueReplayLog($"PID={pending.Id} подтверждён поздний выход код={pending.ExitCode}");
+                pending.Dispose();
+                if (activeRing != null && !disposalStarted)
+                {
+                    var snapshot = new ReplayRing(activeRing.Directory, activeRing.Options);
+                    bufferStop = Task.Run(() => ((Process?)null, ReadFinalSegments(snapshot)));
+                    return;
+                }
+            }
+            bufferStop = null;
+            var ring = closingRing;
+            closingRing = null;
+            if (recoveryStop is { } stop && ring != null && !disposalStarted &&
+                (stop.Failed || stop.Progress.Fault != ReplayRecovery.Fault.Unknown))
+                ScheduleRecovery(ring.Options.GraphicsCapture, stop.Progress.Stable, stop.Progress.Fault);
+            recoveryStop = null;
             bufferSizeCheckedAt = 0;
-            bufferProgress = null;
-            if (activeRing is { } ring && preserve && Archive(ring))
+            if (ring != null && activeRing == ring && saved != null)
+            {
+                ring.Archived = saved.Archived;
+                ring.Duration = saved.Duration;
+                ring.Incomplete |= saved.Incomplete;
                 history.Add(ring);
-            else ReleaseRing(activeRing);
+            }
+            else ReleaseRing(ring);
             activeRing = null;
-            if (!preserve) ClearHistory();
-            DropAudio(ref bufferAudio);
         }
 
         private static void ReleaseRing(ReplayRing? ring)
@@ -555,6 +745,22 @@ namespace GraphiteCompanion.Services
             return proc;
         }
 
+        private static void RequestProcessExit(Process proc, bool withAudio)
+        {
+            // PCM owns stdin when audio is enabled. EOF plus -shortest finishes
+            // both streams. Otherwise stdin accepts FFmpeg's quit command.
+            // A blocked write or close must not prevent the timeout from firing.
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    if (!withAudio) proc.StandardInput.WriteLine("q");
+                    proc.StandardInput.Close();
+                }
+                catch { }
+            });
+        }
+
         private static async Task StopProcessAsync(Process? proc, bool withAudio, int graceMs)
         {
             if (proc == null) return;
@@ -562,19 +768,7 @@ namespace GraphiteCompanion.Services
             {
                 if (!proc.HasExited)
                 {
-                    // PCM owns stdin when audio is enabled. EOF plus -shortest finishes both
-                    // streams. With no audio stdin accepts FFmpeg's normal quit command.
-                    // Closing a pipe can wait for a blocked PCM write. Keep that wait
-                    // off the dispatcher and include it in the process stop deadline.
-                    _ = Task.Run(() =>
-                    {
-                        try
-                        {
-                            if (!withAudio) proc.StandardInput.WriteLine("q");
-                            proc.StandardInput.Close();
-                        }
-                        catch { }
-                    });
+                    RequestProcessExit(proc, withAudio);
                     var exited = proc.WaitForExitAsync();
                     if (await Task.WhenAny(exited, Task.Delay(graceMs)).ConfigureAwait(false) != exited)
                         proc.Kill(true);
@@ -612,29 +806,26 @@ namespace GraphiteCompanion.Services
         {
             if (disposalStarted) return;
             disposalStarted = true;
-            StopBuffer();
+            StopBuffer(reason: "закрытие приложения");
             StopProcessAsync(DetachProcess(ref recordProc, recordAudio), recordHasAudio, 1500).GetAwaiter().GetResult();
-            DropAudio(ref bufferAudio);
+            bufferStop?.GetAwaiter().GetResult();
             DropAudio(ref recordAudio);
             job.Dispose();
+            FinishBufferStop();
         }
 
         public async ValueTask DisposeAsync()
         {
             if (disposalStarted) return;
             disposalStarted = true;
-            bool bufferWithAudio = activeRing?.Options.HasAudio == true;
-            var buffer = DetachProcess(ref bufferProc, bufferAudio);
+            StopBuffer(reason: "закрытие приложения");
             var recording = DetachProcess(ref recordProc, recordAudio);
-            await Task.WhenAll(StopProcessAsync(buffer, bufferWithAudio, 250),
+            await Task.WhenAll(bufferStop ?? Task.CompletedTask,
                 StopProcessAsync(recording, recordHasAudio, 1500), recordStopTask ?? Task.CompletedTask);
-            bufferProgress = recordProgress = null;
-            ReleaseRing(activeRing);
-            ClearHistory();
-            activeRing = null;
-            DropAudio(ref bufferAudio);
+            recordProgress = null;
             DropAudio(ref recordAudio);
             job.Dispose();
+            FinishBufferStop();
         }
     }
 

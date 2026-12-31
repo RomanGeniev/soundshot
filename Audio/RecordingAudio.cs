@@ -13,19 +13,26 @@ namespace GraphiteCompanion.Audio
         private sealed class Output
         {
             public readonly Stream Stream;
-            private readonly System.Collections.Concurrent.BlockingCollection<byte[]> queue = new(boundedCapacity: 600); // ~10 s
+            private readonly System.Collections.Concurrent.BlockingCollection<byte[]> queue;
+            private readonly bool replay;
+            private int pendingBytes;
             public volatile bool Dead;
 
-            public Output(Stream s)
+            public Output(Stream s, bool replay)
             {
                 Stream = s;
+                this.replay = replay;
+                // The pump can post every 5 ms. 600 packets can be just 3 s.
+                // Allow the replay's 15 s first-frame deadline plus one timer tick.
+                queue = new(boundedCapacity: replay ? 4096 : 600);
                 new Thread(Run) { IsBackground = true, Name = "RecordingAudio.Out", Priority = ThreadPriority.AboveNormal }.Start();
             }
 
             public void Post(byte[] data)
             {
                 if (Dead || queue.IsAddingCompleted) return;
-                if (!queue.TryAdd(data))
+                const int maxReplayBytes = 16 * RecordingClock.Rate * 4; // stereo s16le, ~3 MiB
+                if ((replay && Interlocked.Add(ref pendingBytes, data.Length) > maxReplayBytes) || !queue.TryAdd(data))
                 {
                     // Do not silently abandon an OPEN PCM pipe: FFmpeg then waits
                     // forever for audio while retaining video frames in memory.
@@ -45,6 +52,7 @@ namespace GraphiteCompanion.Audio
                     {
                         Stream.Write(d, 0, d.Length);
                         Stream.Flush();
+                        if (replay) Interlocked.Add(ref pendingBytes, -d.Length);
                     }
                 }
                 catch { Dead = true; } // ffmpeg exited
@@ -228,7 +236,7 @@ namespace GraphiteCompanion.Audio
         }
         private void Fail(Exception ex) { failed = true; GraphiteCompanion.Services.SettingsStore.LogError(ex); }
         private Thread NewPump() => new(Pump) { IsBackground = true, Name = "RecordingAudio", Priority = ThreadPriority.AboveNormal };
-        public void AddOutput(Stream stream) { lock (outputs) outputs.Add(new Output(stream)); }
+        public void AddOutput(Stream stream) { lock (outputs) outputs.Add(new Output(stream, recovery != null)); }
         public void RemoveOutput(Stream stream)
         {
             lock (outputs)

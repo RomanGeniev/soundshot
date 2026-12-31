@@ -73,6 +73,10 @@ namespace GraphiteCompanion.Services
         public bool ReplayEnabled { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, string>? RecordDisplayPaths { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? RecordDisplayIdentities { get; set; } // logical display key → hashed model/serial or full EDID
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? RecordDisplayConflicts { get; set; } // seen on multiple live screens, require the original port
         public string? ReplayFolder { get; set; }
         public int ReplaySeconds { get; set; } = 60;
         public int RecordHeight { get; set; }          // 0 = as on screen, else 2160/1440/1080/720

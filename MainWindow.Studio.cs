@@ -77,7 +77,7 @@ public partial class MainWindow
                     foreach(var m in screens){
                         if(start.Devices.Contains(m.Device)){RememberDisplay(m);continue;}
                         if(!initial.Contains(m.Device))continue;
-                        replayDisplays.Remove(m.Device);nextReplayAttempt.Remove(m.Device);
+                        replayDisplays.Remove(m.Device);
                         if(svcs.TryGetValue(m.Device,out var service))service.StopBuffer();
                     }
                     settings.RecordMonitors=screens.Where(m=>start.Devices.Contains(m.Device)).Select(m=>m.Device).ToList();

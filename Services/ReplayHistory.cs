@@ -61,21 +61,31 @@ public sealed partial class ReplayService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static bool Archive(ReplayRing ring)
+    // FFmpeg writes the last CSV entry at shutdown. Read this detached index
+    // on the stop worker, without mutating the ring held by existing snapshots.
+    private static ReplayRing? ReadFinalSegments(ReplayRing? ring)
     {
-        try
+        if (ring == null) return null;
+        for (int delay = 40; ; delay *= 2)
         {
-            var segments = Timeline(ring);
-            // Do not count unrecorded time as usable history.
-            if (segments.RemoveAll(s => !s.File.Exists || s.File.Length < 564) != 0)
-                ring.Incomplete = true;
-            if (segments.Count == 0) return false;
-            ring.Archived = segments;
-            ring.Duration = segments.Sum(s => s.End - s.Start);
-            return true;
+            try
+            {
+                var segments = Timeline(ring);
+                // Do not count unrecorded time as usable history.
+                if (segments.RemoveAll(s => !s.File.Exists || s.File.Length < 564) != 0)
+                    ring.Incomplete = true;
+                if (segments.Count == 0) return null;
+                ring.Archived = segments;
+                ring.Duration = segments.Sum(s => s.End - s.Start);
+                return ring;
+            }
+            catch (IOException ex) when (delay <= 320 && (ex.HResult & 0xffff) is 32 or 33)
+            {
+                // A short Windows sharing/lock violation need not cost the entire replay.
+                Thread.Sleep(delay);
+            }
+            catch (Exception ex) { SettingsStore.LogError(ex); return null; }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { SettingsStore.LogError(ex); return false; }
     }
 
     private static bool RingReady(ReplayRing ring)
